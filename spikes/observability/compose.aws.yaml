@@ -1,0 +1,9 @@
+# Sends to the real X-Ray instead of the stand-in. Credentials come from your shell and are never saved.
+services:
+  lambda:
+    environment:
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://xray.eu-west-2.amazonaws.com
+      OTEL_EXPORTER_OTLP_HEADERS: x-aws-log-group=/pounce/spike-spans,x-aws-log-stream=api
