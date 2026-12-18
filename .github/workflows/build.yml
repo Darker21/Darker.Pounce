@@ -18,8 +18,13 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  lint:
+    name: Lint
+    uses: ./.github/workflows/lint.yml
+
   test:
     name: Test
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,10 +45,24 @@ jobs:
         with:
           node-version: 24
       - run: dotnet build Pounce.slnx
-      - run: dotnet test --solution Pounce.slnx --no-build
+      - name: Test and measure coverage
+        run: >-
+          dotnet test --solution Pounce.slnx --no-build --results-directory artifacts/coverage
+          --coverage --coverage-output-format cobertura
+      # Only counts projects that a test loads, so a project with no tests at all won't show up here.
+      - name: Check coverage is at least 80% of lines
+        run: |
+          dotnet tool restore
+          code=0
+          dotnet reportgenerator "-reports:artifacts/coverage/*.cobertura.xml" -targetdir:artifacts/coverage/report \
+            -reporttypes:MarkdownSummaryGithub "-assemblyfilters:+Pounce.*;-*.Tests" \
+            minimumCoverageThresholds:lineCoverage=80 || code=$?
+          cat artifacts/coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
 
   package:
     name: Package
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

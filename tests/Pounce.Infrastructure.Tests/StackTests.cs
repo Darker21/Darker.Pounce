@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Amazon.CDK;
 using Amazon.CDK.Assertions;
-using Pounce.Infrastructure;
 
 namespace Pounce.Infrastructure.Tests;
 

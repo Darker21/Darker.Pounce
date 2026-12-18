@@ -55,6 +55,7 @@ Run these from the repository root:
 ```powershell
 dotnet build Pounce.slnx
 dotnet test --solution Pounce.slnx
+dotnet format Pounce.slnx --severity warn       # fixes code style; the build fails without it
 dotnet run --project src/Pounce.Web            # http://localhost:5046
 dotnet run --project src/Pounce.Api            # http://localhost:5100/api/health
 dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
@@ -80,7 +81,7 @@ npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
 
 The first deployment of `PounceData` needs `--parameters PounceData:AlertEmail=<address>` for spending alerts. Never commit the address.
 
-The Build workflow runs these checks on every pull request. The Deploy workflow changes AWS, so ask before starting it with "deploy". It needs two GitHub secrets: `AWS_DEPLOY_ROLE`, from `deploy/github-role.yaml`, and `ALERT_EMAIL`.
+The Build workflow runs these checks on every pull request, and needs tests to cover at least 80% of lines. The Deploy workflow changes AWS, so ask before starting it with "deploy". It needs two GitHub secrets: `AWS_DEPLOY_ROLE`, from `deploy/github-role.yaml`, and `ALERT_EMAIL`.
 
 - `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
 - `src/Pounce.Api`: the API, for Lambda or a container.
