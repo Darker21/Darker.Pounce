@@ -35,6 +35,7 @@ Pounce is a private web app that watches product prices across UK shops and aler
 
 - Cover the rules above, shop group selection, check frequency and duplicate blocking with automated tests.
 - Use fake price sources in tests. Automated tests never call a real or paid source.
+- Give every Razor component bUnit tests, starting from `WebTest`. Test what people see and can do, not MudBlazor's own markup. bUnit has no real browser, so still check layout, contrast and focus by hand.
 - Run database tests against PostgreSQL in Docker. Test DSQL-specific behaviour separately.
 
 ## Interface rules

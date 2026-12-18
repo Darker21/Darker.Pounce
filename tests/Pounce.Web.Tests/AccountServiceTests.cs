@@ -1,10 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using Pounce.Web.Login;
 
 namespace Pounce.Web.Tests;
 
-public class AccountServiceTests
+public class AccountServiceTests : WebTest
 {
     private sealed class FakeApi(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
@@ -38,4 +39,15 @@ public class AccountServiceTests
     [Fact]
     public async Task Lost_connection_means_unavailable() =>
         Assert.Equal(AccountState.Unavailable, (await Ask(_ => throw new HttpRequestException("offline"))).State);
+
+    [Fact]
+    public async Task Expired_login_goes_back_to_sign_in()
+    {
+        var expired = new AccessTokenResult(AccessTokenResultStatus.RequiresRedirect, new AccessToken(), "authentication/login",
+            new InteractiveRequestOptions { Interaction = InteractionType.GetToken, ReturnUrl = "http://localhost/" });
+
+        await Ask(_ => throw new AccessTokenNotAvailableException(Navigation, expired, []));
+
+        AssertSentTo("authentication/login", InteractionType.GetToken);
+    }
 }

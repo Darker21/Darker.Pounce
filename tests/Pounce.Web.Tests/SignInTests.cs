@@ -2,38 +2,18 @@ using System.Reflection;
 using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using MudBlazor;
-using MudBlazor.Services;
 using Pounce.Web.Layout;
 using Pounce.Web.Login;
 
 namespace Pounce.Web.Tests;
 
-public class SignInTests : BunitContext
+public class SignInTests : WebTest
 {
-    private sealed class FakeAccounts : IAccountService
-    {
-        public Account Answer { get; set; } = new(AccountState.Ready, "Owner");
-        public int Asked { get; private set; }
-
-        public Task<Account> GetAsync()
-        {
-            Asked++;
-            return Task.FromResult(Answer);
-        }
-    }
-
-    private readonly FakeAccounts _accounts = new();
     private readonly BunitAuthorizationContext _signIn;
 
-    public SignInTests()
-    {
-        JSInterop.Mode = JSRuntimeMode.Loose;
-        Services.AddMudServices();
-        Services.AddSingleton<IAccountService>(_accounts);
-        _signIn = this.AddAuthorization();
-    }
+    public SignInTests() => _signIn = this.AddAuthorization();
 
     private IRenderedComponent<MainLayout> ShowLayout() =>
         Render<MainLayout>(layout => layout.Add(l => l.Body, "<p>page</p>"));
@@ -56,6 +36,29 @@ public class SignInTests : BunitContext
     }
 
     [Fact]
+    public void Choosing_sign_out_starts_signing_out()
+    {
+        _signIn.SetAuthorized("owner@pounce.example");
+        var layout = ShowLayout();
+        layout.Find("button[aria-label='Your account']").Click();
+
+        layout.WaitForElement("[role=menuitem]").Click();
+
+        AssertSentTo("authentication/logout", InteractionType.SignOut);
+    }
+
+    [Fact]
+    public void Redirect_to_sign_in_remembers_the_page_they_wanted()
+    {
+        Navigation.NavigateTo("watches/7");
+
+        Render<RedirectToLogin>();
+
+        AssertSentTo("authentication/login", InteractionType.SignIn);
+        Assert.Equal("http://localhost/watches/7", Navigation.History.First().StateFromJson<InteractiveRequestOptions>()!.ReturnUrl);
+    }
+
+    [Fact]
     public void Api_is_asked_once_however_many_pages_are_shown()
     {
         _signIn.SetAuthorized("owner@pounce.example");
@@ -63,7 +66,7 @@ public class SignInTests : BunitContext
 
         layout.Render(l => l.Add(x => x.Body, "<p>another page</p>"));
 
-        Assert.Equal(1, _accounts.Asked);
+        Assert.Equal(1, Accounts.Asked);
     }
 
     [Fact]
@@ -72,7 +75,7 @@ public class SignInTests : BunitContext
         var layout = ShowLayout();
 
         Assert.Empty(layout.FindAll("button[aria-label='Your account']"));
-        Assert.Equal(0, _accounts.Asked);
+        Assert.Equal(0, Accounts.Asked);
     }
 
     [Theory]
@@ -81,7 +84,7 @@ public class SignInTests : BunitContext
     [InlineData(AccountState.Unavailable, "Pounce can’t reach its server")]
     public void Account_problems_are_explained(AccountState state, string? message)
     {
-        _accounts.Answer = new Account(state);
+        Accounts.Answer = new Account(state);
         _signIn.SetAuthorized("someone@pounce.example");
 
         var alerts = ShowLayout().FindAll(".mud-alert");
