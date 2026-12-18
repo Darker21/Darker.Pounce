@@ -425,7 +425,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 
 ### 2. Foundations
 
-- [ ] Create the repository and .NET 10 solution: web, API, price checker, shared code and tests
+- [x] Create the repository and .NET 10 solution: web, API, price checker, shared code and tests
 - [ ] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
 - [ ] Set up separate build and deploy pipelines
 - [ ] Add the AWS budget alert and log retention

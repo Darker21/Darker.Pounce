@@ -50,4 +50,18 @@ If a request conflicts with any of these rules, say so and ask before going ahea
 
 ## Commands
 
-Add the build, test and run commands here once the solution exists.
+Run these from the repository root:
+
+```powershell
+dotnet build Pounce.slnx
+dotnet test --solution Pounce.slnx
+dotnet run --project src/Pounce.Web            # http://localhost:5046
+dotnet run --project src/Pounce.Api            # http://localhost:5100/api/health
+dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
+```
+
+- `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
+- `src/Pounce.Api`: the API, for Lambda or a container.
+- `src/Pounce.PriceChecker`: the scheduled price-check Lambda.
+- `src/Pounce.Core`: code shared by the API and Lambdas.
+- `tests/Pounce.Tests`: automated tests.

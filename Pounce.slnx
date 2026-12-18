@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pounce.Api/Pounce.Api.csproj" />
+    <Project Path="src/Pounce.Core/Pounce.Core.csproj" />
+    <Project Path="src/Pounce.PriceChecker/Pounce.PriceChecker.csproj" />
+    <Project Path="src/Pounce.Web/Pounce.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pounce.Tests/Pounce.Tests.csproj" />
+  </Folder>
+</Solution>

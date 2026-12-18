@@ -1,0 +1,6 @@
+<img class="pounce-companion" src="brand/companion/pounce-companion-@(IsDarkMode ? "dark" : "light").svg" alt="" />
+
+@code {
+    [CascadingParameter(Name = "IsDarkMode")]
+    public bool IsDarkMode { get; set; }
+}
