@@ -1,0 +1,24 @@
+namespace Pounce.Core.Data;
+
+/// <summary>One product at one shop. Everyone watching it shares it, so never show who else is.</summary>
+public sealed class Listing
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+    public required Guid ShopId { get; init; }
+    public Shop Shop { get; init; } = null!;
+
+    /// <summary>The source that knows this listing. Kept here too, because its ID means nothing to another source.</summary>
+    public required string Source { get; init; }
+
+    /// <summary>The product's ID within its shop.</summary>
+    public required string ExternalId { get; init; }
+
+    public string? Barcode { get; set; }
+    public string? PartNumber { get; set; }
+
+    /// <summary>Null means it isn't checked.</summary>
+    public DateTimeOffset? NextCheckAt { get; set; }
+
+    /// <summary>When its source last gave a clear answer, so a failed check doesn't count.</summary>
+    public DateTimeOffset? LastCheckedAt { get; set; }
+}

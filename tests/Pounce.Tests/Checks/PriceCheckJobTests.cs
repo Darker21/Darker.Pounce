@@ -1,13 +1,171 @@
 using System.Diagnostics;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pounce.Core.Checks;
+using Pounce.Core.Data;
+using Pounce.Core.Sources;
+using Pounce.Tests.Data;
+using Pounce.Tests.Sources;
 
 namespace Pounce.Tests.Checks;
 
-public class PriceCheckJobTests
+public sealed class PostgresPriceCheckJobTests(PostgresTestDatabase database)
+    : PriceCheckJobTests(database), IClassFixture<PostgresTestDatabase>;
+
+public sealed class DsqlPriceCheckJobTests(DsqlTestDatabase database)
+    : PriceCheckJobTests(database), IClassFixture<DsqlTestDatabase>;
+
+public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 18, 9, 5, 0, TimeSpan.Zero);
+    private static readonly PriceResult.Found Price = new(249.99m, "GBP", Condition.New, Delivery: 0, InStock: true, Seller: "Currys");
+
+    private static CancellationToken Stop => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => new(database.EmptyAsync());
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Due_listing_gets_a_price_and_waits_a_day()
+    {
+        var listing = await AddAsync("1", due: Now.AddMinutes(-5));
+        var source = new FakePriceSource("test", Price);
+
+        await RunAsync(source);
+
+        Assert.Equal([new ListingRef(new ShopRef("shop"), "1")], source.Asked);
+        var (saved, prices) = await ReadAsync(listing);
+        var point = Assert.Single(prices);
+        Assert.Equal(
+            (Now, 249.99m, "GBP", (decimal?)0, (bool?)true, Condition.New, "Currys"),
+            (point.CheckedAt, point.Price, point.Currency, point.Delivery, point.InStock, point.Condition, point.Seller));
+        Assert.Equal(Now, saved.LastCheckedAt);
+        Assert.Equal(Now.AddMinutes(-5).AddDays(1), saved.NextCheckAt);
+    }
+
+    [Fact]
+    public async Task Only_due_listings_are_checked()
+    {
+        await AddAsync("later", due: Now.AddMinutes(1));
+        await AddAsync("never", due: null);
+        await AddAsync("closed shop", due: Now, enabled: false);
+        await AddAsync("other source", due: Now, sourceKey: "not set up");
+        var source = new FakePriceSource("test", Price);
+
+        await RunAsync(source);
+
+        Assert.Empty(source.Asked);
+    }
+
+    [Fact]
+    public async Task Two_rounds_at_once_ask_for_each_price_once()
+    {
+        for (var i = 0; i < 10; i++) await AddAsync($"{i}", due: Now);
+        // Waiting a moment gives both rounds the same list before either has finished it.
+        var source = new FakePriceSource("test", async (_, token) =>
+        {
+            await Task.Delay(20, token);
+            return Price;
+        });
+
+        await Task.WhenAll(RunAsync(source), RunAsync(source));
+
+        Assert.Equal(10, source.Asked.Count);
+        Assert.Equal(10, source.Asked.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Check_that_finds_nothing_is_not_repeated_until_its_next_turn()
+    {
+        var gone = await AddAsync("gone", due: Now);
+        var failed = await AddAsync("failed", due: Now);
+        var source = new FakePriceSource("test", (listing, _) => Task.FromResult<PriceResult>(
+            listing.ExternalId == "gone" ? new PriceResult.NotFound() : new PriceResult.Failed("Closed")));
+
+        await RunAsync(source);
+        await RunAsync(source);
+
+        Assert.Equal(2, source.Asked.Count);
+        var (goneSaved, gonePrices) = await ReadAsync(gone);
+        var (failedSaved, failedPrices) = await ReadAsync(failed);
+        Assert.Empty(gonePrices);
+        Assert.Empty(failedPrices);
+        // "Not found" is a clear answer, and a failure isn't.
+        Assert.Equal(Now, goneSaved.LastCheckedAt);
+        Assert.Null(failedSaved.LastCheckedAt);
+    }
+
+    [Fact]
+    public async Task Price_that_cannot_be_saved_does_not_stop_the_round()
+    {
+        var bad = await AddAsync("bad", due: Now.AddMinutes(-1));
+        var good = await AddAsync("good", due: Now);
+        var source = new FakePriceSource("test", (listing, _) => Task.FromResult<PriceResult>(
+            listing.ExternalId == "bad" ? Price with { Price = 99_999_999_999m } : Price));
+
+        await RunAsync(source);
+
+        Assert.Empty((await ReadAsync(bad)).Prices);
+        Assert.Single((await ReadAsync(good)).Prices);
+    }
+
+    [Fact]
+    public async Task Running_out_of_time_keeps_the_price_already_asked_for_and_leaves_the_rest_due()
+    {
+        var first = await AddAsync("first", due: Now.AddMinutes(-1));
+        var second = await AddAsync("second", due: Now);
+        using var time = new CancellationTokenSource();
+        var source = new FakePriceSource("test", async (_, _) =>
+        {
+            await time.CancelAsync();
+            return Price;
+        });
+
+        await Job(database, source).RunAsync(time.Token);
+
+        Assert.Single((await ReadAsync(first)).Prices);
+        Assert.Equal(Now, (await ReadAsync(second)).Listing.NextCheckAt);
+        Assert.Single(source.Asked);
+    }
+
+    private static PriceCheckJob Job(IPounceDatabase database, params IPriceSource[] sources) =>
+        new(new PriceSources(sources, NullLogger<PriceSources>.Instance), database, new StoppedClock(), NullLogger<PriceCheckJob>.Instance);
+
+    private Task RunAsync(IPriceSource source) => Job(database, source).RunAsync(Stop);
+
+    private async Task<Guid> AddAsync(string externalId, DateTimeOffset? due, bool enabled = true, string sourceKey = "test")
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        var shopId = enabled ? "shop" : "closed";
+        var shop = await connected.Shops.SingleOrDefaultAsync(s => s.Source == sourceKey && s.ExternalId == shopId, Stop)
+            ?? new Shop { Name = "Test shop", Source = sourceKey, ExternalId = shopId, Enabled = enabled };
+        var listing = new Listing { Shop = shop, ShopId = shop.Id, Source = sourceKey, ExternalId = externalId, NextCheckAt = due };
+        if (connected.Entry(shop).State == EntityState.Detached) connected.Add(shop);
+        connected.Add(listing);
+        await connected.SaveChangesAsync(Stop);
+        return listing.Id;
+    }
+
+    private async Task<(Listing Listing, List<PricePoint> Prices)> ReadAsync(Guid id)
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        return (await connected.Listings.SingleAsync(l => l.Id == id, Stop), await connected.PricePoints.Where(p => p.ListingId == id).ToListAsync(Stop));
+    }
+
+    private sealed class StoppedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}
+
+public class PriceCheckRoundTests
 {
     [Fact]
-    public async Task Each_round_is_one_trace()
+    public async Task Round_with_no_sources_is_one_trace_and_needs_no_database()
     {
         var rounds = new List<Activity>();
         using var listener = new ActivityListener
@@ -17,9 +175,26 @@ public class PriceCheckJobTests
             ActivityStopped = rounds.Add,
         };
         ActivitySource.AddActivityListener(listener);
+        using var test = new Activity("test").Start();
 
-        await new PriceCheckJob(NullLogger<PriceCheckJob>.Instance).RunAsync(TestContext.Current.CancellationToken);
+        // Manual entry is a source, but nothing can check it.
+        await new PriceCheckJob(new PriceSources([new ManualEntry()], NullLogger<PriceSources>.Instance), new NoDatabase(),
+            TimeProvider.System, NullLogger<PriceCheckJob>.Instance).RunAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal("price check round", Assert.Single(rounds, r => r.OperationName == "price check round").DisplayName);
+        Assert.Single(rounds, r => r.OperationName == "price check round" && r.TraceId == test.TraceId);
+    }
+
+    [Theory]
+    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:00Z", "2026-12-19T09:00Z")]
+    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:14Z", "2026-12-19T09:00Z")]
+    [InlineData("2026-12-18T09:00Z", "2026-12-21T10:00Z", "2026-12-22T09:00Z")]
+    public void Next_check_keeps_to_the_same_time_of_day(string due, string now, string expected) =>
+        Assert.Equal(At(expected), PriceCheckJob.NextCheck(At(due), At(now)));
+
+    private static DateTimeOffset At(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
+
+    private sealed class NoDatabase : IPounceDatabase
+    {
+        public Task<PounceContext> ConnectAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not needed");
     }
 }

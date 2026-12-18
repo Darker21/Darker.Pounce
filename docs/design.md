@@ -270,6 +270,8 @@ The first value that is set wins, and the result is then capped at the source’
 
 A shared listing uses the highest frequency any of its watchers is entitled to.
 
+The next check is set before the price is requested, so two rounds at once can't both pay for it. It keeps to the same time each day, however late a round runs. A check that fails waits for its next turn, because trying again could cost money.
+
 ### Three limits
 
 | Limit | Purpose | Suggested start |
@@ -500,7 +502,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 3. Price checking
 
 - [ ] Add the source interfaces, the first source and manual entry: the interfaces and manual entry are done, and Canopy is waiting for its answers
-- [ ] Add listings, prices and the scheduled check
+- [ ] Add listings, prices and the scheduled check: built and tested, and the tables still need creating on AWS
 - [ ] Stop checking listings that disappear, and spot a broken source
 - [ ] Work out price per item, including pack size and delivery
 - [ ] Add checks-per-listing and request limits

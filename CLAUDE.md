@@ -81,6 +81,14 @@ docker run --rm -d --name pounce-grafana -p 127.0.0.1:3000:3000 -p 127.0.0.1:431
 $env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4317"; $env:OTEL_SERVICE_NAME = "pounce-api"
 ```
 
+The tests for tables and price checks start their own databases, so Docker must be running. When a table changes, add a migration for both databases. PostgreSQL's is generated. Rewrite DSQL's by hand, one statement at a time, like the ones already there:
+
+```powershell
+dotnet tool restore
+dotnet ef migrations add <Name> --project src/Pounce.Core --context PostgresContext --output-dir Data/Migrations/Postgres
+dotnet ef migrations add <Name> --project src/Pounce.Core --context DsqlContext --output-dir Data/Migrations/Dsql
+```
+
 The AWS stacks need Node.js 22 or later. Publish first, because the stacks include the published files:
 
 ```powershell
