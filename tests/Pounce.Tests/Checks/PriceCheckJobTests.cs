@@ -74,8 +74,10 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
 
         await Task.WhenAll(RunAsync(source), RunAsync(source));
 
-        Assert.Equal(10, source.Asked.Count);
-        Assert.Equal(10, source.Asked.Distinct().Count());
+        await using var connected = await database.ConnectAsync(Stop);
+        var saved = await connected.PricePoints.Select(price => price.ListingId).ToListAsync(Stop);
+        Assert.Equal((10, 10), (saved.Count, saved.Distinct().Count()));
+        Assert.Equal((10, 10), (source.Asked.Count, source.Asked.Distinct().Count()));
     }
 
     [Fact]
