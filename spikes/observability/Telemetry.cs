@@ -18,13 +18,16 @@ static class Telemetry
     {
         // Set on AWS only: signs requests to X-Ray's OpenTelemetry endpoint.
         var signFor = Environment.GetEnvironmentVariable("SIGN_OTLP_FOR_REGION");
+        var runtimeApi = Environment.GetEnvironmentVariable("AWS_LAMBDA_RUNTIME_API");
         var inLambda = Environment.GetEnvironmentVariable("AWS_LAMBDA_FUNCTION_NAME") is not null;
 
         var telemetry = builder.Services.AddOpenTelemetry().WithTracing(tracing =>
         {
             tracing.AddSource(Source.Name)
                 .AddAspNetCoreInstrumentation()
-                .AddHttpClientInstrumentation()
+                // Lambda's library fetches each request over HTTP. Those calls aren't ours, so leave them out.
+                .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage =
+                    request => runtimeApi is null || request.RequestUri?.Authority != runtimeApi)
                 .AddNpgsql()
                 .AddOtlpExporter(options =>
                 {

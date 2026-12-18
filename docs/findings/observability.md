@@ -16,7 +16,7 @@ The same build ran in the real Lambda image and in an ordinary container. Only e
 
 Don't use the AWS X-Ray SDK. It went into [maintenance mode](https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-daemon-timeline.html) in February 2026, AWS recommends OpenTelemetry instead, and it would need replacing for the home lab.
 
-**Not yet tested:** sending a trace to the real X-Ray. That means creating a log group in AWS, so it needs your approval first.
+**It also works with the real X-Ray.** All 6 test traces arrived complete in London. The app ran in the Lambda image on a PC, so an actual deployed Lambda is still to be checked.
 
 ## Results
 
@@ -29,14 +29,20 @@ Don't use the AWS X-Ray SDK. It went into [maintenance mode](https://docs.aws.am
 | Values in database queries are left out | Yes | Yes |
 | Traces are sent before Lambda answers | 6 of 6; **0 of 6 without our fix** | Not needed |
 
-The Lambda runs sent to a stand-in for X-Ray. Separately, AWS accepted a signature from the same signing code on a read-only identity request.
+The Lambda results above used a stand-in for X-Ray. I then repeated the test with the real one:
 
-Sending before each answer added about 2ms locally. Expect more on AWS, because the request goes to X-Ray over the network.
+- 6 requests gave 6 complete traces, with 25 entries and no broken links between them.
+- No API keys or database values were stored.
+- The traces could be searched in CloudWatch Logs Insights.
+- The temporary log group has been deleted.
+
+Sending before each answer added about 2ms with the stand-in. With the real X-Ray, requests took about 70ms in total, sent from a PC over the internet. I'd expect less from a Lambda in London, but haven't measured it.
 
 ## What to watch for
 
 - **Lambda freezes the app once it has answered.** Traces waiting to be sent can arrive late or be lost. A small piece of code sends them as each request ends, for at most 2 seconds.
 - **X-Ray needs signed requests.** OpenTelemetry for .NET doesn't sign them, so we need about 50 lines of our own. The exporter uses .NET's synchronous `Send`, so signing only in `SendAsync` would send unsigned requests.
+- **Lambda's own calls get traced too.** Its library fetches each request over HTTP, and those calls made up 24 of 49 entries in the first real test. A filter removes them.
 - **Failures are silent.** My first attempt sent nothing and showed no error, because the exporter ignored the trace-specific address setting. Use `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`, and check that a trace arrives after each deployment.
 - **Keep Lambda's "active tracing" off.** It records in X-Ray's older format, which would [split each trace](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search-custom-log-group.html) across two places.
 - **Incoming addresses aren't masked in logs.** Keep `Microsoft.AspNetCore` logging at `Warning`, and never put secrets in our own API's query strings.
@@ -44,7 +50,7 @@ Sending before each answer added about 2ms locally. Expect more on AWS, because 
 
 ## Cost
 
-Storing traces in our own log group works in London and doesn't need any account-wide setting. They're charged as CloudWatch logs, where the first 5GB a month is free. One test request was about 2KB, so 10,000 requests a month should stay well inside that, even if AWS stores them several times larger. I couldn't confirm London prices beyond the free allowance.
+Storing traces in our own log group works in London and doesn't need any account-wide setting. They're charged as CloudWatch logs, where the first 5GB a month is free. One test request took about 4KB once stored, so 10,000 requests a month would use about 40MB. I couldn't confirm London prices beyond the free allowance.
 
 ## At home
 
@@ -78,3 +84,9 @@ docker compose down
 ```
 
 Grafana is at `http://localhost:3000` while it runs.
+
+To use the real X-Ray, create the `/pounce/spike-spans` log group, put temporary AWS credentials in your shell, and add `compose.aws.yaml`:
+
+```powershell
+docker compose -f compose.yaml -f compose.aws.yaml up -d db home lambda
+```
