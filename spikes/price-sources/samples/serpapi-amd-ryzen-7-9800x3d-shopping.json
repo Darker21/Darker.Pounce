@@ -1,0 +1,22 @@
+{
+  "shopping_results": [
+    {
+      "title": "Made-up AMD Ryzen 7 9800X3D",
+      "source": "Sample shop",
+      "price": "\u00a32.00",
+      "extracted_price": 2.0,
+      "delivery": "Free delivery"
+    },
+    {
+      "title": "Made-up Ryzen 7 9700X",
+      "source": "Sample shop",
+      "extracted_price": 1.0
+    },
+    {
+      "title": "Made-up 9800X3D used",
+      "source": "Sample shop",
+      "extracted_price": 1.0,
+      "second_hand_condition": "used"
+    }
+  ]
+}

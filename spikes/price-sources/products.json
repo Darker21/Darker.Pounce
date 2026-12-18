@@ -1,0 +1,9 @@
+[
+  { "name": "AMD Ryzen 7 9800X3D", "search": "AMD Ryzen 7 9800X3D", "must": ["9800X3D"], "mustNot": ["bundle", "motherboard", "gaming pc", "desktop pc"] },
+  { "name": "MSI B850 Tomahawk Max WiFi", "search": "MSI MAG B850 Tomahawk Max WiFi", "must": ["B850", "tomahawk", "max"], "mustNot": ["bundle", "ryzen [579] \\d{4}", "gaming pc"] },
+  { "name": "Patriot Viper Venom RGB 32GB DDR5", "search": "Patriot Viper Venom RGB 32GB DDR5", "must": ["viper", "venom", "RGB", "32 ?GB", "DDR5"], "mustNot": ["64 ?GB", "bundle"] },
+  { "name": "Kingston FURY Beast RGB 32GB DDR5", "search": "Kingston FURY Beast RGB 32GB DDR5", "must": ["fury", "beast", "RGB", "32 ?GB", "DDR5"], "mustNot": ["64 ?GB", "bundle", "so-?dimm"] },
+  { "name": "TeamGroup Delta RGB 32GB DDR5", "search": "TeamGroup T-Force Delta RGB 32GB DDR5", "must": ["delta", "RGB", "32 ?GB", "DDR5"], "mustNot": ["64 ?GB", "bundle"] },
+  { "name": "ASUS TUF RTX 5070 Ti OC", "search": "ASUS TUF Gaming GeForce RTX 5070 Ti OC", "must": ["TUF", "5070 ?Ti", "\\bOC\\b|overclocked"], "mustNot": ["laptop", "gaming pc", "water ?block", "bundle"] },
+  { "name": "Lynx XXL Black 250ml, pack of 3 or more", "search": "Lynx XXL Black body spray 250ml pack of 3", "must": ["lynx", "black", "250 ?ml", "pack|x ?[3-9]|[3-9] ?x"], "mustNot": ["pack of [12]\\b", "shower", "gift set"] }
+]

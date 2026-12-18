@@ -1,0 +1,30 @@
+{
+  "data": {
+    "amazonProductSearchResults": {
+      "productResults": {
+        "results": [
+          {
+            "title": "Made-up bundle: Ryzen 7 9800X3D and motherboard",
+            "asin": "SAMPLE0001",
+            "price": {
+              "symbol": "\u00a3",
+              "value": 1,
+              "currency": "GBP",
+              "display": "\u00a31.00"
+            }
+          },
+          {
+            "title": "Made-up AMD Ryzen 7 9800X3D processor",
+            "asin": "SAMPLE0002",
+            "price": {
+              "symbol": "\u00a3",
+              "value": 2,
+              "currency": "GBP",
+              "display": "\u00a32.00"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
