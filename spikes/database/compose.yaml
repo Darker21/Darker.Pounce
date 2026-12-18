@@ -1,0 +1,13 @@
+# Throwaway PostgreSQL for the spike. Only reachable from this computer, so it has no password.
+name: pounce-spike
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports: ["127.0.0.1:54329:5432"]
+    tmpfs: [/var/lib/postgresql]
+  # Third-party DSQL emulator (github.com/Dreamescaper/dsql-emulator), pinned to the version tested.
+  dsql-emulator:
+    image: ghcr.io/dreamescaper/dsql-emulator@sha256:cca8369d60a294190ded14b31d81c8290e409e25d13d04e509c7b0ecf46b9316
+    ports: ["127.0.0.1:54330:5432"]
