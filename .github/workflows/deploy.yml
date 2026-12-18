@@ -32,15 +32,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Get the build of this commit
+          fetch-depth: 0 # to see what has changed since the last build
+      - name: Get the build that matches this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then
-            echo "::error::No successful build of this commit. Wait for Build to pass on main, then try again."
-            exit 1
-          fi
+          run=$(bash .github/find-build.sh "$GITHUB_SHA")
           gh run download "$run" --name pounce
           mkdir -p artifacts
           tar -xzf pounce.tar.gz -C artifacts
