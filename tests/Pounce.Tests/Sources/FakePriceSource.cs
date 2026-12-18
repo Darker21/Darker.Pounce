@@ -1,0 +1,18 @@
+using Pounce.Core.Sources;
+
+namespace Pounce.Tests.Sources;
+
+/// <summary>A source that answers however a test asks it to. It never contacts anything.</summary>
+public sealed class FakePriceSource(string key, Func<ListingRef, CancellationToken, Task<PriceResult>> answer) : IPriceReader
+{
+    public FakePriceSource(string key, PriceResult answer) : this(key, (_, _) => Task.FromResult(answer)) { }
+
+    public string Key => key;
+    public List<ListingRef> Asked { get; } = [];
+
+    public Task<PriceResult> GetPriceAsync(ListingRef listing, CancellationToken cancellationToken)
+    {
+        Asked.Add(listing);
+        return answer(listing, cancellationToken);
+    }
+}
