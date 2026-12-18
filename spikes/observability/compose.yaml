@@ -1,0 +1,45 @@
+# Local test only. The password and keys are made up.
+services:
+  db:
+    image: postgres:18
+    environment: { POSTGRES_PASSWORD: local-only }
+  grafana:
+    image: grafana/otel-lgtm:0.44.0
+    ports: ["127.0.0.1:3000:3000"]
+  receiver:
+    image: python:3.14-alpine
+    command: python /receiver.py
+    volumes: ["./receiver.py:/receiver.py:ro"]
+  # As on AWS: the real Lambda image, sending signed traces to the stand-in for X-Ray.
+  lambda: &lambda
+    image: public.ecr.aws/lambda/dotnet:10
+    entrypoint: ["/usr/local/bin/aws-lambda-rie", "/var/runtime/bootstrap"]
+    command: ["ObservabilitySpike"]
+    volumes: ["./out:/var/task:ro"]
+    ports: ["127.0.0.1:9001:8080"]
+    environment: &env
+      AWS_LAMBDA_FUNCTION_NAME: pounce-spike
+      AWS_ACCESS_KEY_ID: AKIDEXAMPLE
+      AWS_SECRET_ACCESS_KEY: made-up
+      SIGN_OTLP_FOR_REGION: eu-west-2
+      OTEL_SERVICE_NAME: pounce-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://receiver:4399
+      OTEL_EXPORTER_OTLP_HEADERS: x-aws-log-group=/pounce/spans,x-aws-log-stream=api
+      SHOP_URL: http://home:8080
+      DB: Host=db;Username=postgres;Password=local-only
+  lambda-no-flush:
+    <<: *lambda
+    ports: ["127.0.0.1:9002:8080"]
+    environment: { <<: *env, NO_FLUSH: "1" }
+  # As at home: the same build in an ordinary container, sending everything to Grafana.
+  home:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    working_dir: /app
+    command: dotnet ObservabilitySpike.dll
+    volumes: ["./out:/app:ro"]
+    ports: ["127.0.0.1:9003:8080"]
+    environment:
+      OTEL_SERVICE_NAME: pounce-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+      SHOP_URL: http://home:8080
+      DB: Host=db;Username=postgres;Password=local-only
