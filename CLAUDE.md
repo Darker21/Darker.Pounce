@@ -61,6 +61,12 @@ dotnet run --project src/Pounce.Api            # http://localhost:5100/api/healt
 dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
 ```
 
+A Git hook can fix the style of C# files as you commit them. Turn it on once per clone:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
 To see traces, logs and metrics locally, start Grafana, set the address, then run the API. Grafana is at `http://localhost:3000`:
 
 ```powershell
