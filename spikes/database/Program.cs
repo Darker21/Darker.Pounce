@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Data;
+using System.Diagnostics;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -109,7 +111,19 @@ public class Checks(Target target)
         await Check("Budget: 30 requests at once, only the 10 that fit succeed", async () =>
         {
             await SetBudgetAsync(platform: 0.10m, source: 1m);
-            var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(_ => ReserveAsync(0.01m)));
+            var clock = Stopwatch.StartNew();
+            var open = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => OpenAsync()));
+            foreach (var c in open) await c.DisposeAsync();
+            var connecting = clock.ElapsedMilliseconds;
+            var times = new ConcurrentBag<long>();
+            var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(async _ =>
+            {
+                var one = Stopwatch.StartNew();
+                var ok = await ReserveAsync(0.01m);
+                times.Add(one.ElapsedMilliseconds);
+                return ok;
+            }));
+            Console.WriteLine($"       opening 10 connections: {connecting} ms; reservations: median {times.Order().ElementAt(15)} ms, slowest {times.Max()} ms");
             Equal(10, results.Count(ok => ok));
             Equal((0.10m, 0.10m), await SpentAsync());
         });
