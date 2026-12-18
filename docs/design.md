@@ -150,7 +150,9 @@ public interface IPriceReader : IPriceSource
 - `PriceResult` is one of `Found`, `NotFound`, `RateLimited` or `Failed`, so one broken shop never stops a run.
 - `Found` carries price, delivery, currency, stock, condition (new, refurbished or used) and seller.
 - Delivery and stock can be unknown. Canopy reports £0 delivery even when it's only free on a first order, so that counts as unknown.
-- Retries and timeouts sit on `HttpClient`. Limits and budgets sit in one wrapper around every source.
+- Every price is read through `IPriceSources`, never from a source directly. It turns a crash into `Failed`, and limits and budgets are added there too, so nothing can skip them. Search gets the same protection when it's built.
+- Logs name the type of error only, because an error message can include an address with a key in it.
+- Retries and timeouts sit on `HttpClient`.
 - The user confirms each match once. Scheduled checks then read that saved listing and never search again. This step is essential: automatic matching chose the wrong product for 2 of 10 in the source test.
 - Match on a barcode or part number where the source gives one, before falling back to the title.
 
@@ -497,7 +499,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 3. Price checking
 
-- [ ] Add the source interfaces, the first source and manual entry
+- [ ] Add the source interfaces, the first source and manual entry: the interfaces and manual entry are done, and Canopy is waiting for its answers
 - [ ] Add listings, prices and the scheduled check
 - [ ] Stop checking listings that disappear, and spot a broken source
 - [ ] Work out price per item, including pack size and delivery
