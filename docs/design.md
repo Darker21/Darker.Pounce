@@ -450,7 +450,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 ## Work plan
 
-Six milestones take version one from proving the risks to a usable app. Each task below is sized to become one GitHub issue.
+Six milestones take version one from proving the risks to a usable app. A seventh then gives it its own address. Each task below is sized to become one GitHub issue.
 
 ### 1. Prove the risks
 
@@ -513,6 +513,18 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 - [ ] Add undo for stopping a watch and for budget changes
 
 **Done when** the Owner can change a budget and undo it from the site.
+
+### 7. Own domain name
+
+Pounce moves from its CloudFront address to `pounce.darker.software`. The name's DNS is at DigitalOcean.
+
+- [ ] Allow certificate requests in AWS's Virginia region, which the AWS organisation blocks and CloudFront needs
+- [ ] Request the free certificate and add its two DNS records
+- [ ] Use the new address for the site, sign-in, sign-out and the invitation email
+
+Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker.software`'s DNS moves to Cloudflare, so the address stays the same and the home lab's own domain is never used or published.
+
+**Done when** the Owner can sign in at `pounce.darker.software`.
 
 ### Backlog
 
