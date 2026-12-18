@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lets Pounce's Deploy workflow sign in to AWS without a stored key. An administrator creates this once.
+
+Parameters:
+  ExistingProviderArn:
+    Type: String
+    Default: ""
+    Description: If this account already trusts GitHub (token.actions.githubusercontent.com), that provider's ARN. Otherwise leave empty.
+
+Conditions:
+  CreateProvider: !Equals [!Ref ExistingProviderArn, ""]
+
+Resources:
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Used by the Deploy workflow in Darker21/Darker.Pounce, on main only
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If [CreateProvider, !Ref GitHub, !Ref ExistingProviderArn]
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # GitHub includes the owner's and repository's ID numbers, so a new repository with the same name can't use this.
+                token.actions.githubusercontent.com:sub: repo:Darker21@41199879/Darker.Pounce@1502261201:ref:refs/heads/main
+      Policies:
+        - PolicyName: use-cdk-roles
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # CDK's own roles do the work. The deploy role can make almost any change through CloudFormation, so keep it to main.
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/cdk-hnb659fds-deploy-role-${AWS::AccountId}-eu-west-2
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-eu-west-2
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/cdk-hnb659fds-lookup-role-${AWS::AccountId}-eu-west-2
+
+Outputs:
+  DeployRoleArn:
+    Description: Save this as the AWS_DEPLOY_ROLE secret in GitHub
+    Value: !GetAtt DeployRole.Arn

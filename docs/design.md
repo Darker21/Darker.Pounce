@@ -67,6 +67,15 @@ Everything runs in London (`eu-west-2`), in two stacks:
 
 CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so the browser sees one address. API Gateway refuses anyone who isn't signed in, except on `/api/health`, and the API then checks roles. The Lambdas can read and write data but can't change the database's structure.
 
+### Build and deploy
+
+Two GitHub Actions workflows keep testing apart from anything that can change AWS:
+
+- **Build** runs on every pull request and on `main`. It runs the tests and builds the AWS templates, with no access to AWS. On `main` it also saves what it built for 14 days.
+- **Deploy** is started by hand, from `main` only. It uses the saved build, so what was tested is what gets deployed. Choose "compare" to see the changes or "deploy" to make them. Afterwards it checks that the site and API answer.
+
+Deploy signs in to AWS with a short-lived login from GitHub, so there's no AWS key to store. An administrator creates its role once from `deploy/github-role.yaml`.
+
 ### Moving to the home lab
 
 The API is an ordinary ASP.NET Core app, so it runs in a container with little change. Around it, these parts are swapped:
@@ -451,7 +460,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 
 - [x] Create the repository and .NET 10 solution: web, API, price checker, shared code and tests
 - [x] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
-- [ ] Set up separate build and deploy pipelines
+- [x] Set up separate build and deploy pipelines
 - [x] Add the AWS budget alert and log retention
 - [ ] Set up login with three roles, closed sign-up and the first Owner
 - [x] Add tracing to the API, price checker and AWS stack
