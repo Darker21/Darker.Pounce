@@ -33,7 +33,7 @@ Version one serves one user and proves the whole loop: add products, check price
 | Shop groups | Data model and shop rules, with groups loaded from configuration | Admin screens; private groups for members |
 | Limits | Checks per listing, requests per source, money per source and in total | Slow down at 80%; cost estimate when adding a watch |
 | Budget page | Spend summary, edit limits, pause switch, change history | Daily spend chart and forecast |
-| Alerts | Email and Discord, with a “Send test” button | ntfy, Pushover, custom webhooks |
+| Alerts | A notification tray on the site, plus email and Discord with a “Send test” button | Full notifications page; ntfy, Pushover, custom webhooks |
 | Accounts | Owner, Admin and Member roles; sign-up closed | Discord login; sharing with friends |
 | Undo | Deleting or stopping a watch; budget changes | Every other destructive action, as each is built |
 
@@ -194,16 +194,16 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `ProductWatch` | `OwnerId`, name, target price, checks per day, expires at, status | Blank checks means use the group defaults |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
-| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked | Unique on source, shop and external ID |
+| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, failed checks in a row, no longer found since | Unique on source, shop and external ID |
 | `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing |
-| `PricePoint` | Listing, time, price, delivery, stock, condition | Blank delivery or stock means unknown |
-| `Budget` | Scope, monthly limit, warning level, paused | One for the platform, one per paid source |
-| `BudgetUsage` | Scope, month, limit, spent | Updated before each paid request |
+| `PricePoint` | Listing, time, price, currency, delivery, stock, condition, seller | Blank delivery or stock means unknown |
+| `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | One for the platform, one per paid source |
+| `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
 | `SourceUsage` | Source, period, requests made |  |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
-| `Alert` | Watch, listing, price, created at |  |
+| `Alert` | `OwnerId`, type, watch, listing, price, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
 | `NotificationDelivery` | Alert, destination, status, attempts, sent at |  |
 | `UndoAction` | User, action, previous state, expires at, used at |  |
 
@@ -283,21 +283,30 @@ Scheduled checks may use at most 80% of a request limit, which keeps 20% free fo
 The cost is reserved before the call, for both the source and the platform, in one transaction:
 
 ```sql
-UPDATE budget_usage
-SET    spent_gbp = spent_gbp + @cost
-WHERE  scope = @scope AND month = @month
-  AND  spent_gbp + @cost <= limit_gbp;
+INSERT INTO budget_usage (scope, month, spent_gbp)
+SELECT scope, @month, 0 FROM budget WHERE scope = @scope
+ON CONFLICT (scope, month) DO NOTHING;
+
+UPDATE budget_usage AS u
+SET    spent_gbp = u.spent_gbp + @cost
+FROM   budget AS b
+WHERE  u.scope = @scope AND u.month = @month
+  AND  b.scope = u.scope AND NOT b.paused
+  AND  u.spent_gbp + @cost <=
+       CASE WHEN b.limit_starts_at <= now() THEN b.limit_gbp ELSE b.previous_limit_gbp END;
 ```
 
-If either update changes no row, the transaction is rolled back and the request isn’t made.
+The first paid request of a month creates that month's row, so no monthly job is needed. If either update changes no row, the transaction is rolled back and the request isn’t made. That covers a limit that's reached, a paused budget and a missing one.
 
-Make the paid request only after the transaction has committed. On DSQL, two reservations at once can conflict, so retry the whole transaction. In the database test, 30 requests at once never overspent.
+Make the paid request only after the transaction has committed. On DSQL, two reservations at once can conflict, so retry the whole transaction. In the database test, 30 requests at once never overspent. That test used a simpler version of this SQL, so repeat it on DSQL with this one.
 
 - **Budget used up:** paid checks pause until the month resets or the limit is raised. Free sources carry on.
 - **Budget can’t be read:** no paid calls are made.
 - **Subscriptions:** the full monthly cost is counted on day one.
 - **Currency:** costs are converted at a fixed rate set slightly high, and compared with real invoices monthly.
-- **Editing a limit:** the current month’s usage row is updated in the same transaction.
+- **Raising a limit:** the old limit applies for another 60 seconds, so the change can be undone before any of the extra is spent.
+- **Lowering a limit:** it applies at once.
+- **Pausing:** no new paid request starts. One already under way may still finish.
 
 The Owner gets an alert at 80% and at 100%. Other users see only that paid checks are paused and when they resume.
 
@@ -305,6 +314,13 @@ The Owner gets an alert at 80% and at 100%. Other users see only that paid check
 
 - A sudden large drop is checked again before any alert is sent.
 - Every listing shows when it was last checked, and the Owner is alerted when one keeps failing.
+
+### When a listing disappears
+
+- After three “not found” results in a row, Pounce stops checking the listing and keeps its history. Rate limits and other failures don't count.
+- Each person watching it gets one alert. It says whether their other shops are still being checked, or that none are. It never hints that anyone else is watching.
+- The site shows “No longer found” in words, with a “Find another match” button.
+- If most of a source's listings aren't found in the same round, the source is probably broken. Those results don't count, checks carry on, and only the Owner is alerted.
 
 ## Alerts
 
@@ -324,6 +340,16 @@ Users save destinations once on their profile, mark some as defaults, and can ch
 | Custom webhook | Later | Needs the protections below |
 
 SES starts in a sandbox that sends only to verified addresses. That is enough for one user; sharing the app needs a sending domain and AWS approval.
+
+### Notification tray
+
+Every alert is saved and shown on the site, whether or not it's also sent by email or Discord. A missed message then never loses anything.
+
+- A bell in the top bar shows how many are unread, in a way screen readers announce too.
+- It lists the latest alerts, newest first, and each one opens the product it's about.
+- Opening an alert marks it as read, and “Mark all as read” clears the count. This is saved to the account, so it's the same on every device.
+- People only ever see their own alerts. Owners also see system alerts, such as a failing source or a budget warning.
+- The count refreshes when a page opens, not live.
 
 ### Reliability
 
@@ -397,6 +423,8 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `GET /destinations`, `POST /destinations` | Member | List or add alert destinations |
 | `DELETE /destinations/{id}` | Member | Remove a destination |
 | `POST /destinations/{id}/test` | Member | Send a test alert |
+| `GET /alerts` | Member | The user's latest alerts and unread count |
+| `POST /alerts/{id}/read`, `POST /alerts/read-all` | Member | Mark one or all of the user's alerts as read |
 | `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
 | `PUT /budgets/{scope}` | Owner | Change a limit or warning level |
 | `POST /budgets/pause` | Owner | Pause or resume paid checks |
@@ -437,16 +465,11 @@ Two risks could change the design, and both can be tested cheaply before the mai
 ### Still to decide
 
 - [ ] Which shops should version one support? This depends on which ones approve us through Awin.
-- [ ] What should the first monthly API budget be? £10 is suggested.
-- [ ] What creates each month's `BudgetUsage` row? Without one, every paid check is refused.
-- [ ] How does the budget check respect the pause switch? The SQL only checks the limit.
-- [ ] How does a raised budget wait 60 seconds, when editing a limit updates the usage row at once?
-- [ ] Should undo move to milestone 4? Watches can be deleted there, and destinations in milestone 5, but undo arrives in milestone 6.
-- [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination`, `Alert` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch?
-- [ ] What happens when someone adds a listing again after deleting its watch: do the old settings or the new ones win?
-- [ ] Where are `RequestId`, currency, seller and repeated check failures stored?
-- [ ] What happens to a watch when its confirmed listing disappears?
-- [ ] Should a target price alert be sent when the delivery cost is unknown?
+- [ ] Should undo move to milestone 4? Watches can be deleted there, and destinations in milestone 5, but undo arrives in milestone 6. Suggested: yes.
+- [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch? Suggested: their own.
+- [ ] What happens when someone adds a listing again after deleting its watch: do the old settings or the new ones win? Suggested: the new settings, with the old price history.
+- [ ] Where is `RequestId` stored?
+- [ ] Should a target price alert be sent when the delivery cost is unknown? Suggested: yes, saying delivery isn't included, because Canopy often can't tell us.
 
 ## Work plan
 
@@ -476,6 +499,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 
 - [ ] Add the source interfaces, the first source and manual entry
 - [ ] Add listings, prices and the scheduled check
+- [ ] Stop checking listings that disappear, and spot a broken source
 - [ ] Work out price per item, including pack size and delivery
 - [ ] Add checks-per-listing and request limits
 - [ ] Add the budget check around every paid request, with a pause at 100%
@@ -490,7 +514,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 - [ ] Add the batch endpoint, with validation and repeat protection
 - [ ] Block duplicates in the form, API and database
 - [ ] Apply shop group rules, with groups loaded from configuration
-- [ ] Build the watch list and detail page with price history
+- [ ] Build the watch list and detail page with price history, showing listings no longer found
 - [ ] Add expiry, renewal and “I bought it”
 
 **Done when** several products can be added, viewed and stopped from the site.
@@ -498,6 +522,8 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 ### 5. Alerts
 
 - [ ] Add the target-price rule and alert records
+- [ ] Add the notification tray
+- [ ] Alert people when a listing disappears
 - [ ] Publish to SNS, with retry for unsent alerts
 - [ ] Add the email channel through SES
 - [ ] Add “Connect Discord” and its channel
@@ -526,4 +552,5 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 - [ ] Custom webhooks
 - [ ] Discord login
 - [ ] Private groups for members
+- [ ] Notifications page: a paged table of every alert, unread first and then newest first, linked from the tray
 - [ ] Home lab deployment
