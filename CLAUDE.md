@@ -78,6 +78,8 @@ npx cdk synth --strict   # builds the templates without changing AWS
 npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
 ```
 
+The first deployment of `PounceData` needs `--parameters PounceData:AlertEmail=<address>` for spending alerts. Never commit the address.
+
 - `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
 - `src/Pounce.Api`: the API, for Lambda or a container.
 - `src/Pounce.PriceChecker`: the scheduled price-check Lambda.
