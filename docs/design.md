@@ -57,6 +57,15 @@ flowchart LR
 
 The price-check Lambda is the only part that makes scheduled calls to paid providers. Searches made while adding products go through the API, using the same budget check.
 
+### On AWS
+
+Everything runs in London (`eu-west-2`), in two stacks:
+
+- **`PounceData`** holds the database and user accounts. It's protected from deletion.
+- **`PounceApp`** holds the website, API, price checker and schedule. Any of it can be rebuilt.
+
+CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so the browser sees one address. API Gateway refuses anyone who isn't signed in, except on `/api/health`, and the API then checks roles. The Lambdas can read and write data but can't change the database's structure.
+
 ### Moving to the home lab
 
 The API is an ordinary ASP.NET Core app, so it runs in a container with little change. Around it, these parts are swapped:
@@ -426,7 +435,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 ### 2. Foundations
 
 - [x] Create the repository and .NET 10 solution: web, API, price checker, shared code and tests
-- [ ] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
+- [x] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
 - [ ] Set up separate build and deploy pipelines
 - [ ] Add the AWS budget alert and log retention
 - [ ] Set up login with three roles, closed sign-up and the first Owner

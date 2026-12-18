@@ -1,0 +1,8 @@
+{
+  "name": "pounce-deploy-tools",
+  "private": true,
+  "description": "Pins the AWS CDK command. The app itself doesn't use Node.",
+  "devDependencies": {
+    "aws-cdk": "2.1151.0"
+  }
+}

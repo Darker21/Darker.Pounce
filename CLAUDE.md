@@ -60,8 +60,21 @@ dotnet run --project src/Pounce.Api            # http://localhost:5100/api/healt
 dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
 ```
 
+The AWS stacks need Node.js 22 or later. Publish first, because the stacks include the published files:
+
+```powershell
+npm ci
+dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web
+dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api
+dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker
+npx cdk synth --strict   # builds the templates without changing AWS
+npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
+```
+
 - `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
 - `src/Pounce.Api`: the API, for Lambda or a container.
 - `src/Pounce.PriceChecker`: the scheduled price-check Lambda.
 - `src/Pounce.Core`: code shared by the API and Lambdas.
-- `tests/Pounce.Tests`: automated tests.
+- `src/Pounce.Infrastructure`: the AWS stacks.
+- `tests/Pounce.Tests`: tests for the app.
+- `tests/Pounce.Infrastructure.Tests`: tests for the AWS stacks. These need Node.js too.
