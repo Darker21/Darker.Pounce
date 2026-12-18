@@ -1,0 +1,12 @@
+<Project>
+  <!-- ef10 (default): EF Core 10 with the standard PostgreSQL provider and the DSQL connector.
+       adapter10 / adapter9: the AWS DSQL adapter on EF Core 10 / 9. Each gets its own output folder so they can build together. -->
+  <PropertyGroup>
+    <Stack Condition="'$(Stack)' == ''">ef10</Stack>
+    <LintVersion Condition="'$(LintVersion)' == ''">0.2.22</LintVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Stack)' != 'ef10'">
+    <BaseIntermediateOutputPath>artifacts/$(Stack)-$(LintVersion)/obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>artifacts/$(Stack)-$(LintVersion)/bin/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

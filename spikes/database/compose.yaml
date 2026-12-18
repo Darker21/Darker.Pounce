@@ -1,0 +1,9 @@
+# Throwaway PostgreSQL for the spike. Only reachable from this computer, so it has no password.
+name: pounce-spike
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports: ["127.0.0.1:54329:5432"]
+    tmpfs: [/var/lib/postgresql]
