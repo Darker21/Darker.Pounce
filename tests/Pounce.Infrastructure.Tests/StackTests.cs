@@ -48,6 +48,34 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
+    public void Invitation_email_links_to_the_website_and_keeps_the_password_apart()
+    {
+        var email = InvitationEmail("https://pounce.example");
+
+        Assert.Contains("<a href=\"https://pounce.example\">https://pounce.example</a>", email);
+        Assert.Contains("{username}", email);
+        // Punctuation next to the password looks like part of it.
+        Assert.Contains(">{####}</pre>", email);
+    }
+
+    [Fact]
+    public void Invitation_email_leaves_out_the_link_until_there_is_a_website()
+    {
+        var email = InvitationEmail(null);
+
+        Assert.DoesNotContain("<a", email);
+        Assert.Contains("{####}", email);
+    }
+
+    private static string InvitationEmail(string? websiteAddress)
+    {
+        var app = new App();
+        if (websiteAddress is not null) app.Node.SetContext("websiteAddress", websiteAddress);
+        var data = Template.FromStack(new DataStack(app, "Data", new StackProps()));
+        return (string)Assert.Single(Stacks.Find(data, "AWS::Cognito::UserPool"))["AdminCreateUserConfig"]!["InviteMessageTemplate"]!["EmailMessage"]!;
+    }
+
+    [Fact]
     public void There_is_a_group_for_each_role()
     {
         var groups = Stacks.Find(stacks.Data, "AWS::Cognito::UserPoolGroup").Select(g => (string?)g["GroupName"]);
