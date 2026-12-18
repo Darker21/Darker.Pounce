@@ -71,7 +71,7 @@ CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so th
 
 Two GitHub Actions workflows keep testing apart from anything that can change AWS:
 
-- **Build** runs on every pull request and on `main`. It runs the tests and builds the AWS templates, with no access to AWS. On `main` it also saves what it built for 14 days.
+- **Build** runs on every pull request and on `main`. It runs the tests and builds the AWS templates, with no access to AWS. On `main` it also saves what it built for 7 days.
 - **Deploy** is started by hand, from `main` only. It uses the saved build, so what was tested is what gets deployed. Choose "compare" to see the changes or "deploy" to make them. Afterwards it checks that the site and API answer.
 
 Deploy signs in to AWS with a short-lived login from GitHub, so there's no AWS key to store. An administrator creates its role once from `deploy/github-role.yaml`.

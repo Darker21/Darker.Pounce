@@ -66,4 +66,4 @@ jobs:
           path: pounce.tar.gz
           if-no-files-found: error
           # If it has expired, rerun the build for that commit.
-          retention-days: 14
+          retention-days: 7
