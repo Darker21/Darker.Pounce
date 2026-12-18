@@ -12,4 +12,9 @@
     <ProjectReference Include="../Pounce.Core/Pounce.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Points at the mock login server, so keep it out of deployments. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
 </Project>

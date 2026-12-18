@@ -67,7 +67,7 @@ A Git hook can fix the style of C# files as you commit them. Turn it on once per
 git config core.hooksPath .githooks
 ```
 
-Signing in locally needs a pretend login server. It signs you in as an Owner straight away, so signing out only lasts until the next page. Change the role in `dev/login-server.json`. Run the website and API too:
+Signing in locally needs a pretend login server. It signs you in as an Owner straight away, so signing out only lasts until the next page. Change the role in `dev/login-server.json`. Never deploy mock settings: the Build workflow runs `.github/check-no-mocks.sh` to catch them. Run the website and API too:
 
 ```powershell
 docker run --rm -d --name pounce-login -p 127.0.0.1:8090:8080 -v "${PWD}/dev/login-server.json:/config.json:ro" -e JSON_CONFIG_PATH=/config.json ghcr.io/navikt/mock-oauth2-server:8.1.0

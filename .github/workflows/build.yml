@@ -99,6 +99,8 @@ jobs:
             echo "::error::Publishing failed (website: $website, others: $others)"
             exit 1
           fi
+      - name: Check no mock settings would be deployed
+        run: bash .github/check-no-mocks.sh artifacts/publish
       - run: npx cdk synth --strict --quiet
       # A tar file keeps file permissions, which uploading a folder would lose.
       - name: Pack for deployment

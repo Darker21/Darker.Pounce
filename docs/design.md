@@ -353,6 +353,7 @@ There are three roles, held as Cognito groups and enforced in the API. Hiding a 
 - Public sign-up is off. Accounts are created by an Owner.
 - The first Owner is created with `deploy/add-user.ps1`, and the last Owner can’t be removed.
 - The API checks every login token itself. Its endpoints need at least a Member unless they say otherwise, so one can't be left open by accident.
+- Local development uses a mock login server instead of Cognito. The build fails if its settings would be deployed, and a deployed API refuses to start with a login provider that isn't HTTPS.
 - Login tokens are kept in the browser tab. A content security policy limits which scripts can run and where the site can send data.
 - Everyone must use two-step login with an authenticator app. Only Owners need it, but Cognito can't require it for one role.
 - Role changes take effect when the login token refreshes, which can take up to an hour by default.

@@ -14,7 +14,12 @@ public static class LoginSetup
     /// </summary>
     public static IServiceCollection AddPounceLogin(this IServiceCollection services)
     {
-        services.AddOptions<LoginOptions>().BindConfiguration("Login").ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<LoginOptions>().BindConfiguration("Login").ValidateDataAnnotations()
+            // The mock login server uses plain HTTP, so this also stops a deployed API from ever trusting it.
+            .Validate<IHostEnvironment>(
+                (login, environment) => environment.IsDevelopment() || login.Authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase),
+                "Login:Authority must start with https:// outside development.")
+            .ValidateOnStart();
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();
 

@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Pounce.Core.Users;
 
@@ -70,6 +72,22 @@ public class LoginTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var result = await factory.Services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(person, null, needed.ToString());
 
         Assert.Equal(allowed, result.Succeeded);
+    }
+
+    [Theory]
+    [InlineData("Production", "http://localhost:8090/pounce", false)]
+    [InlineData("Staging", "http://localhost:8090/pounce", false)]
+    [InlineData("Production", "", false)]
+    [InlineData("Production", "https://login.example/pool", true)]
+    [InlineData("Development", "http://localhost:8090/pounce", true)]
+    public void Mock_login_server_only_works_in_development(string environment, string authority, bool starts)
+    {
+        using var api = new ApiFactory().WithWebHostBuilder(host => host.UseEnvironment(environment).UseSetting("Login:Authority", authority));
+
+        var problem = Record.Exception(() => api.CreateClient());
+
+        if (starts) Assert.Null(problem);
+        else Assert.Contains("Authority", Assert.IsType<OptionsValidationException>(problem).Message);
     }
 
     [Fact]
