@@ -23,7 +23,7 @@ namespace DatabaseSpike.Migrations.Dsql
         {
             Run(migrationBuilder, """
                 CREATE TABLE IF NOT EXISTS product_watch (
-                    id uuid PRIMARY KEY,
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
                     owner_id uuid NOT NULL,
                     name text NOT NULL,
                     target_price numeric(12,2) NOT NULL,
@@ -32,7 +32,7 @@ namespace DatabaseSpike.Migrations.Dsql
                 """);
             Run(migrationBuilder, """
                 CREATE TABLE IF NOT EXISTS listing (
-                    id uuid PRIMARY KEY,
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
                     source text NOT NULL,
                     shop text NOT NULL,
                     external_id text NOT NULL,
@@ -41,7 +41,7 @@ namespace DatabaseSpike.Migrations.Dsql
                 """);
             Run(migrationBuilder, """
                 CREATE TABLE IF NOT EXISTS watch_listing (
-                    id uuid PRIMARY KEY,
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
                     owner_id uuid NOT NULL,
                     product_watch_id uuid NOT NULL REFERENCES product_watch (id) ON DELETE CASCADE,
                     listing_id uuid NOT NULL REFERENCES listing (id) ON DELETE RESTRICT,
@@ -49,7 +49,7 @@ namespace DatabaseSpike.Migrations.Dsql
                 """);
             Run(migrationBuilder, """
                 CREATE TABLE IF NOT EXISTS price_point (
-                    id uuid PRIMARY KEY,
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
                     listing_id uuid NOT NULL REFERENCES listing (id) ON DELETE RESTRICT,
                     checked_at timestamptz NOT NULL,
                     price numeric(12,2) NOT NULL,

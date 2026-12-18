@@ -1,13 +1,20 @@
+using System.Data;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
-// dotnet run -- pg | dsql | sql [last migration] [hand]
+// dotnet run -- pg | emu | dsql | sql [last migration] [hand]
 // "sql" prints the migration SQL without connecting. "hand" makes the adapter use the hand-written migrations.
 var mode = args.FirstOrDefault() ?? "pg";
-var target = mode == "pg" ? Target.Postgres() : await Target.DsqlAsync(args.Contains("hand"));
+var target = mode == "pg" ? Target.Postgres() :
+#if ADAPTER
+    mode == "emu" ? Target.Emulator(args.Contains("hand")) :
+#else
+    mode == "emu" ? Target.Emulator() :
+#endif
+    await Target.DsqlAsync(args.Contains("hand"));
 if (mode == "sql")
 {
     using var db = target.Context();
@@ -67,7 +74,7 @@ public class Checks(Target target)
         await Check("Another owner can watch the same listing, and deleting the watch cascades", async () =>
         {
             await using var db = target.Context();
-            var watch = new ProductWatch { OwnerId = _bob, Name = "Bob's", TargetPrice = 8, ExpiresAt = Now.AddDays(90) };
+            var watch = new ProductWatch { Id = Guid.NewGuid(), OwnerId = _bob, Name = "Bob's", TargetPrice = 8, ExpiresAt = Now.AddDays(90) };
             db.Add(watch);
             db.Add(new WatchListing { OwnerId = _bob, ProductWatchId = watch.Id, ListingId = _listing.Id, PackSize = 3 });
             await db.SaveChangesAsync();
@@ -151,7 +158,8 @@ public class Checks(Target target)
             try
             {
                 await using var c = await OpenAsync();
-                await using var tx = await c.BeginTransactionAsync();
+                await using var tx = await c.BeginTransactionAsync(
+                    target.IsDsql ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted);
                 foreach (var scope in new[] { "platform", "ebay" })
                 {
                     var rows = await c.ExecuteAsync("""
