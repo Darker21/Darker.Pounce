@@ -1,0 +1,36 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider @ref="_themeProvider" Theme="PounceTheme.Instance" @bind-IsDarkMode="_isDarkMode" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<CascadingValue Name="IsDarkMode" Value="_isDarkMode">
+    <MudLayout>
+        <MudAppBar Elevation="0">
+            <MudLink Href="" Class="pounce-logo-link" aria-label="Pounce home">
+                <img class="pounce-logo" src="brand/logo/pounce-logo-@(_isDarkMode ? "dark" : "light").svg" alt="" />
+            </MudLink>
+        </MudAppBar>
+        <MudMainContent>
+            <MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+                @Body
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+</CascadingValue>
+
+@code {
+    private MudThemeProvider _themeProvider = null!;
+    private bool _isDarkMode;
+
+    // MudThemeProvider follows later changes by itself, but doesn't read the device's starting setting.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isDarkMode = await _themeProvider.GetSystemDarkModeAsync();
+            StateHasChanged();
+        }
+    }
+}

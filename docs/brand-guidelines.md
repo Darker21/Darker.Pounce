@@ -252,8 +252,10 @@ In `wwwroot/index.html`, set `<html lang="en-GB">` and load the styles in this o
 In the main layout, use the theme and follow the device's light or dark setting until the person chooses:
 
 ```razor
-<MudThemeProvider Theme="PounceTheme.Instance" @bind-IsDarkMode="_isDarkMode" />
+<MudThemeProvider @ref="_themeProvider" Theme="PounceTheme.Instance" @bind-IsDarkMode="_isDarkMode" />
 ```
+
+MudBlazor follows later changes to the device's setting but doesn't read it at the start, so also set `_isDarkMode` from `GetSystemDarkModeAsync()` after the first render.
 
 ## 9. Changing these guidelines
 

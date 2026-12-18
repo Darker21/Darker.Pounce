@@ -53,3 +53,44 @@
         scroll-behavior: auto !important;
     }
 }
+
+/* Shown before the theme has loaded, so it uses the browser's own light and dark colours. */
+.pounce-loading {
+    padding: 2rem;
+    text-align: center;
+    font-family: Nunito, "Segoe UI", Arial, sans-serif;
+}
+
+/* Blazor shows this when the app stops working. */
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 2000;
+    padding: 1rem;
+    text-align: center;
+    color: var(--mud-palette-text-primary, CanvasText);
+    background: var(--mud-palette-surface, Canvas);
+    border-top: 3px solid var(--mud-palette-error, currentColor);
+}
+
+#blazor-error-ui a {
+    color: var(--mud-palette-primary, LinkText);
+    text-decoration: underline;
+}
+
+/* Makes the 40px logo a 44px target. */
+.pounce-logo-link {
+    padding: 2px 0;
+}
+
+.pounce-logo {
+    display: block;
+    height: 40px;
+}
+
+.pounce-companion {
+    display: block;
+    height: 120px;
+    max-width: 100%;
+}
