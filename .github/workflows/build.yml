@@ -63,9 +63,23 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web
-      - run: dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api
-      - run: dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker
+      # The website is slowest and shares no code with the rest, so it's published alongside them.
+      # The others share Pounce.Core, so they take turns.
+      - name: Publish
+        run: |
+          dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web > web.log 2>&1 &
+          web=$!
+          others=0
+          { dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api &&
+            dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker &&
+            dotnet build src/Pounce.Infrastructure; } || others=$?
+          website=0
+          wait "$web" || website=$?
+          cat web.log
+          if [ "$website" -ne 0 ] || [ "$others" -ne 0 ]; then
+            echo "::error::Publishing failed (website: $website, others: $others)"
+            exit 1
+          fi
       - run: npx cdk synth --strict --quiet
       # A tar file keeps file permissions, which uploading a folder would lose.
       - name: Pack for deployment
