@@ -41,6 +41,17 @@
     white-space: nowrap;
 }
 
+/* Long words and email addresses wrap instead of widening the page. */
+.pounce-break {
+    overflow-wrap: anywhere;
+}
+
+.pounce-account .mud-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 50%;
+}
+
 .pounce-strong {
     font-weight: 700;
 }

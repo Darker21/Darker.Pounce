@@ -12,6 +12,9 @@ public sealed class DataStack : Stack
     public CfnCluster Database { get; }
     public UserPool Users { get; }
 
+    /// <summary>Where Cognito's own sign-in pages are.</summary>
+    public UserPoolDomain SignInAddress { get; }
+
     public DataStack(Construct scope, string id, IStackProps props) : base(scope, id, props)
     {
         Database = new CfnCluster(this, "Database", new CfnClusterProps { DeletionProtectionEnabled = true });
@@ -19,25 +22,36 @@ public sealed class DataStack : Stack
 
         Users = new UserPool(this, "Users", new UserPoolProps
         {
+            // The newer sign-in pages need this plan. It's free for up to 10,000 people a month.
+            FeaturePlan = FeaturePlan.ESSENTIALS,
             SelfSignUpEnabled = false,
+            UserInvitation = new UserInvitationConfig
+            {
+                EmailSubject = "Your Pounce account is ready",
+                EmailBody = "Sign in to Pounce with {username} and this temporary password, which lasts 7 days: {####}"
+                    + "<br><br>You'll choose your own password and set up an authenticator app.",
+            },
             SignInAliases = new SignInAliases { Email = true },
             SignInCaseSensitive = false,
             AccountRecovery = AccountRecovery.EMAIL_ONLY,
             PasswordPolicy = new PasswordPolicy { MinLength = 12 },
-            // Optional here because members may skip it. The login task makes it required for Owners.
-            Mfa = Mfa.OPTIONAL,
+            // Owners must use two-step login. Cognito can only require it for everyone or no one.
+            Mfa = Mfa.REQUIRED,
             MfaSecondFactor = new MfaSecondFactor { Otp = true, Sms = false },
             DeletionProtection = true,
             RemovalPolicy = RemovalPolicy.RETAIN,
         });
-        Users.AddDomain("SignIn", new UserPoolDomainOptions
+        SignInAddress = Users.AddDomain("SignIn", new UserPoolDomainOptions
         {
             CognitoDomain = new CognitoDomainOptions { DomainPrefix = $"pounce-{Account}" },
+            ManagedLoginVersion = ManagedLoginVersion.NEWER_MANAGED_LOGIN,
         });
         foreach (var role in new[] { "Owner", "Admin", "Member" })
             Users.AddGroup(role, new UserPoolGroupOptions { GroupName = role });
 
         AddSpendingAlert();
+
+        _ = new CfnOutput(this, "UserPoolId", new CfnOutputProps { Value = Users.UserPoolId, Description = "Used by deploy/add-user.ps1" });
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject IAccountService AccountService
 
 <MudThemeProvider @ref="_themeProvider" Theme="PounceTheme.Instance" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -11,9 +12,22 @@
             <MudLink Href="" Class="pounce-logo-link" aria-label="Pounce home">
                 <img class="pounce-logo" src="brand/logo/pounce-logo-@(_isDarkMode ? "dark" : "light").svg" alt="" />
             </MudLink>
+            <MudSpacer />
+            <AuthorizeView>
+                <AccountMenu Email="@(context.User.Identity?.Name ?? "Signed in")" Role="@_account?.Role" />
+            </AuthorizeView>
         </MudAppBar>
         <MudMainContent>
             <MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+                @switch (_account?.State)
+                {
+                    case AccountState.NoRole:
+                        <MudAlert Severity="Severity.Warning" Class="mb-6">Your account isn’t ready yet. Ask the person who runs Pounce to give you a role, then sign out and in again.</MudAlert>
+                        break;
+                    case AccountState.Unavailable:
+                        <MudAlert Severity="Severity.Error" Class="mb-6">Pounce can’t reach its server. Check your connection, then reload the page.</MudAlert>
+                        break;
+                }
                 @Body
             </MudContainer>
         </MudMainContent>
@@ -23,6 +37,19 @@
 @code {
     private MudThemeProvider _themeProvider = null!;
     private bool _isDarkMode;
+    private Account? _account;
+    private bool _asked;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> SignIn { get; set; } = null!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The layout is set up again on every page, so only ask once.
+        if (_asked || (await SignIn).User.Identity?.IsAuthenticated != true || _asked) return;
+        _asked = true;
+        _account = await AccountService.GetAsync();
+    }
 
     // MudThemeProvider follows later changes by itself, but doesn't read the device's starting setting.
     protected override async Task OnAfterRenderAsync(bool firstRender)

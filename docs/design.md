@@ -351,8 +351,10 @@ There are three roles, held as Cognito groups and enforced in the API. Hiding a 
 | Manage their own watches and destinations | Yes | Yes | Yes |
 
 - Public sign-up is off. Accounts are created by an Owner.
-- The first Owner is created through CDK or the AWS console, and the last Owner can’t be removed.
-- Owners must use two-step login.
+- The first Owner is created with `deploy/add-user.ps1`, and the last Owner can’t be removed.
+- The API checks every login token itself. Its endpoints need at least a Member unless they say otherwise, so one can't be left open by accident.
+- Login tokens are kept in the browser tab. A content security policy limits which scripts can run and where the site can send data.
+- Everyone must use two-step login with an authenticator app. Only Owners need it, but Cognito can't require it for one role.
 - Role changes take effect when the login token refreshes, which can take up to an hour by default.
 - Every record carries its owner’s ID, and every query filters on it.
 - The Owner can see request counts per user, but not what anyone is watching.
@@ -381,6 +383,7 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 
 | Endpoint | Role | Purpose |
 | --- | --- | --- |
+| `GET /me` | Member | The signed-in person's role |
 | `POST /products/search` | Member | Search the chosen shops for matches |
 | `POST /product-watches` | Member | Add one or more watches |
 | `GET /product-watches` | Member | List the user’s watches |
@@ -462,7 +465,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 - [x] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
 - [x] Set up separate build and deploy pipelines
 - [x] Add the AWS budget alert and log retention
-- [ ] Set up login with three roles, closed sign-up and the first Owner
+- [x] Set up login with three roles, closed sign-up and the first Owner
 - [x] Add tracing to the API, price checker and AWS stack
 
 **Done when** the Owner can sign in to an empty deployed site.

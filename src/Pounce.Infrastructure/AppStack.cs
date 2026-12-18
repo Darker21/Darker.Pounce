@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Amazon.CDK;
 using Amazon.CDK.AWS.Apigatewayv2;
 using Amazon.CDK.AWS.CloudFront;
@@ -63,7 +66,8 @@ public sealed class AppStack : Stack
             Throttle = new ThrottleSettings { RateLimit = 20, BurstLimit = 40 },
         });
 
-        var website = AddWebsite(api);
+        var files = AddWebsiteFiles();
+        var website = AddWebsite(api, files);
 
         var signIn = new UserPoolClient(this, "WebSignIn", new UserPoolClientProps
         {
@@ -75,9 +79,20 @@ public sealed class AppStack : Stack
                 Flows = new OAuthFlows { AuthorizationCodeGrant = true },
                 Scopes = [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
                 CallbackUrls = [$"https://{website.DistributionDomainName}/authentication/login-callback"],
-                LogoutUrls = [$"https://{website.DistributionDomainName}/authentication/logout-callback"],
+                LogoutUrls = [$"https://{website.DistributionDomainName}/authentication/logged-out"],
             },
         });
+
+        // Without a style, Cognito's newer sign-in pages don't load. This is Cognito's own.
+        _ = new CfnManagedLoginBranding(this, "SignInStyle", new CfnManagedLoginBrandingProps
+        {
+            UserPoolId = props.Data.Users.UserPoolId,
+            ClientId = signIn.UserPoolClientId,
+            UseCognitoProvidedValues = true,
+        });
+        apiFunction.AddEnvironment("Login__Authority", props.Data.Users.UserPoolProviderUrl);
+        apiFunction.AddEnvironment("Login__ClientId", signIn.UserPoolClientId);
+        UploadWebsite(files, website, signIn);
 
         // Every route needs a signed-in user unless it's listed separately. The API checks roles itself.
         var integration = new HttpLambdaIntegration("ApiIntegration", apiFunction);
@@ -134,9 +149,8 @@ public sealed class AppStack : Stack
         return function;
     }
 
-    private Distribution AddWebsite(HttpApi api)
-    {
-        var files = new Bucket(this, "WebsiteFiles", new BucketProps
+    private Bucket AddWebsiteFiles() =>
+        new(this, "WebsiteFiles", new BucketProps
         {
             BlockPublicAccess = BlockPublicAccess.BLOCK_ALL,
             EnforceSSL = true,
@@ -144,6 +158,8 @@ public sealed class AppStack : Stack
             RemovalPolicy = RemovalPolicy.RETAIN,
         });
 
+    private Distribution AddWebsite(HttpApi api, Bucket files)
+    {
         // Sends addresses such as /budget to the app. CloudFront's error pages would do this too, but
         // they'd also replace the API's own 403 and 404 answers.
         var routes = new Amazon.CDK.AWS.CloudFront.Function(this, "AppRoutes", new Amazon.CDK.AWS.CloudFront.FunctionProps
@@ -158,7 +174,9 @@ public sealed class AppStack : Stack
                 """),
         });
 
-        var distribution = new Distribution(this, "Website", new DistributionProps
+        var security = AddSecurityHeaders();
+
+        return new Distribution(this, "Website", new DistributionProps
         {
             Comment = "Pounce",
             DefaultRootObject = "index.html",
@@ -167,7 +185,7 @@ public sealed class AppStack : Stack
             {
                 Origin = S3BucketOrigin.WithOriginAccessControl(files),
                 ViewerProtocolPolicy = ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                ResponseHeadersPolicy = ResponseHeadersPolicy.SECURITY_HEADERS,
+                ResponseHeadersPolicy = security,
                 FunctionAssociations = [new FunctionAssociation { EventType = FunctionEventType.VIEWER_REQUEST, Function = routes }],
             },
             // Same address as the site, so the browser needs no cross-site permissions.
@@ -180,16 +198,89 @@ public sealed class AppStack : Stack
                     AllowedMethods = AllowedMethods.ALLOW_ALL,
                     CachePolicy = CachePolicy.CACHING_DISABLED,
                     OriginRequestPolicy = OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-                    ResponseHeadersPolicy = ResponseHeadersPolicy.SECURITY_HEADERS,
+                    ResponseHeadersPolicy = security,
                 },
             },
         });
 
+    }
+
+    /// <summary>
+    /// Limits what the pages may load and where they may send data. Sign-in tokens are kept in the browser,
+    /// so this makes it much harder for injected code to run or to send them elsewhere.
+    /// </summary>
+    private ResponseHeadersPolicy AddSecurityHeaders()
+    {
+        var signIn = _props.Data.SignInAddress.BaseUrl();
+        // Blazor writes one script into the page itself. Allow exactly that one, by its fingerprint.
+        var page = File.ReadAllText(Path.Combine(_props.PublishFolder, "web", "wwwroot", "index.html")).ReplaceLineEndings("\n");
+        var script = Regex.Match(page, "<script type=\"importmap\">(.*?)</script>", RegexOptions.Singleline);
+        if (!script.Success) throw new InvalidOperationException("The published page has no import map, so its security policy can't be written.");
+        var fingerprint = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script.Groups[1].Value)));
+
+        return new ResponseHeadersPolicy(this, "SecurityHeaders", new ResponseHeadersPolicyProps
+        {
+            SecurityHeadersBehavior = new ResponseSecurityHeadersBehavior
+            {
+                ContentSecurityPolicy = new ResponseHeadersContentSecurityPolicy
+                {
+                    Override = true,
+                    ContentSecurityPolicy = string.Join("; ",
+                        "default-src 'self'",
+                        $"script-src 'self' 'wasm-unsafe-eval' 'sha256-{fingerprint}'",
+                        // MudBlazor sets styles on elements as it runs.
+                        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+                        "font-src 'self' https://fonts.gstatic.com",
+                        "img-src 'self' data:",
+                        $"connect-src 'self' {signIn}",
+                        $"frame-src 'self' {signIn}",
+                        "frame-ancestors 'self'",
+                        "form-action 'self'",
+                        "base-uri 'self'",
+                        "object-src 'none'"),
+                },
+                ContentTypeOptions = new ResponseHeadersContentTypeOptions { Override = true },
+                FrameOptions = new ResponseHeadersFrameOptions { FrameOption = HeadersFrameOption.SAMEORIGIN, Override = true },
+                ReferrerPolicy = new ResponseHeadersReferrerPolicy { ReferrerPolicy = HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, Override = true },
+                StrictTransportSecurity = new ResponseHeadersStrictTransportSecurity { AccessControlMaxAge = Duration.Days(365), Override = true },
+            },
+        });
+    }
+
+    private void UploadWebsite(Bucket files, Distribution website, UserPoolClient client)
+    {
+        var provider = _props.Data.Users.UserPoolProviderUrl;
+        var signIn = _props.Data.SignInAddress.BaseUrl();
+        var signedOut = $"https://{website.DistributionDomainName}/authentication/logged-out";
+        var settings = new Dictionary<string, object>
+        {
+            ["login"] = new Dictionary<string, object>
+            {
+                ["authority"] = provider,
+                ["clientId"] = client.UserPoolClientId,
+                ["metadataAddress"] = "login-provider.json",
+            },
+        };
+        // The same details Cognito publishes, plus its sign-out address, which needs its own parameters.
+        var metadata = new Dictionary<string, object>
+        {
+            ["issuer"] = provider,
+            ["authorization_endpoint"] = $"{signIn}/oauth2/authorize",
+            ["token_endpoint"] = $"{signIn}/oauth2/token",
+            ["userinfo_endpoint"] = $"{signIn}/oauth2/userInfo",
+            ["jwks_uri"] = $"{provider}/.well-known/jwks.json",
+            ["end_session_endpoint"] = $"{signIn}/logout?client_id={client.UserPoolClientId}&logout_uri={signedOut}",
+        };
         _ = new BucketDeployment(this, "UploadWebsite", new BucketDeploymentProps
         {
-            Sources = [Source.Asset(Path.Combine(_props.PublishFolder, "web", "wwwroot"))],
+            Sources =
+            [
+                Source.Asset(Path.Combine(_props.PublishFolder, "web", "wwwroot")),
+                Source.JsonData("settings.json", settings),
+                Source.JsonData("login-provider.json", metadata),
+            ],
             DestinationBucket = files,
-            Distribution = distribution,
+            Distribution = website,
             // Browsers check for a new version each time, so nobody is left on an old one.
             CacheControl = [Amazon.CDK.AWS.S3.Deployment.CacheControl.NoCache()],
             MemoryLimit = 512,
@@ -199,6 +290,5 @@ public sealed class AppStack : Stack
                 RemovalPolicy = RemovalPolicy.DESTROY,
             }),
         });
-        return distribution;
     }
 }

@@ -1,0 +1,26 @@
+@inject NavigationManager Navigation
+
+<MudTooltip Text="Your account">
+    <MudMenu Icon="@Icons.Material.Outlined.Person" AriaLabel="Your account" Variant="Variant.Outlined" Color="Color.Secondary"
+             DropShadow="false" Class="pounce-account" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <div class="px-4 py-2">
+            <MudText Class="pounce-strong pounce-break">@Email</MudText>
+            @if (Role is not null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@Role</MudText>
+            }
+        </div>
+        <MudDivider Class="my-1" />
+        <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="SignOut">Sign out</MudMenuItem>
+    </MudMenu>
+</MudTooltip>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Email { get; set; } = "";
+
+    [Parameter]
+    public string? Role { get; set; }
+
+    private void SignOut() => Navigation.NavigateToLogout("authentication/logout");
+}

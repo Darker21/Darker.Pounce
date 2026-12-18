@@ -1,0 +1,7 @@
+{
+  "apiAddress": "http://localhost:5100/",
+  "login": {
+    "authority": "http://localhost:8090/pounce",
+    "clientId": "pounce-web"
+  }
+}
