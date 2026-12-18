@@ -28,8 +28,7 @@ public sealed class DataStack : Stack
             UserInvitation = new UserInvitationConfig
             {
                 EmailSubject = "Your Pounce account is ready",
-                EmailBody = "Sign in to Pounce with {username} and this temporary password, which lasts 7 days: {####}"
-                    + "<br><br>You'll choose your own password and set up an authenticator app.",
+                EmailBody = InvitationEmail(Node.TryGetContext("websiteAddress") as string),
             },
             SignInAliases = new SignInAliases { Email = true },
             SignInCaseSensitive = false,
@@ -52,6 +51,19 @@ public sealed class DataStack : Stack
         AddSpendingAlert();
 
         _ = new CfnOutput(this, "UserPoolId", new CfnOutputProps { Value = Users.UserPoolId, Description = "Used by deploy/add-user.ps1" });
+    }
+
+    /// <summary>Cognito replaces {username} and {####}, the temporary password.</summary>
+    private static string InvitationEmail(string? websiteAddress)
+    {
+        // The website is created after this stack, so a brand new AWS account has no address to link to yet.
+        var link = websiteAddress is null ? "" : $"<p>Sign in at <a href=\"{websiteAddress}\">{websiteAddress}</a></p>";
+        return "<p>You can now use Pounce to watch product prices.</p>"
+            + link
+            + "<p>Email address: {username}</p>"
+            + "<p>Temporary password, which lasts 7 days:</p>"
+            + "<pre style=\"font-size: 18px\">{####}</pre>"
+            + "<p>When you sign in, you'll choose your own password and set up an authenticator app.</p>";
     }
 
     /// <summary>

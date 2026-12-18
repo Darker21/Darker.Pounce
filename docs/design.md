@@ -359,6 +359,7 @@ There are three roles, held as Cognito groups and enforced in the API. Hiding a 
 - Role changes take effect when the login token refreshes, which can take up to an hour by default.
 - Every record carries its owner’s ID, and every query filters on it.
 - The Owner can see request counts per user, but not what anyone is watching.
+- The invitation email links to the address in `cdk.json`, because the login stack is created before the website. Update it if the website's address changes.
 - An AWS budget alert and 14-day log retention are set up with the first deployment. The alert covers the whole AWS account: emails go out at 50%, 80% and 100% of $20 a month. It warns but doesn't stop spending, and it's separate from Pounce's own budget for price requests.
 
 ## Undo
