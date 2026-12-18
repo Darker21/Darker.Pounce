@@ -52,7 +52,7 @@ static async Task<List<Found>> CanopyAsync(Api api, Product product)
 static async Task<List<Found>> SerpApiAsync(Api api, Product product)
 {
     var json = await api.GetAsync($"{product.Name}-shopping",
-        $"https://serpapi.com/search.json?engine=google_shopping&google_domain=google.co.uk&gl=uk&hl=en&q={Uri.EscapeDataString(product.Search)}");
+        $"https://serpapi.com/search.json?engine=google_shopping&google_domain=google.co.uk&gl=uk&hl=en&location=United+Kingdom&no_cache=true&q={Uri.EscapeDataString(product.Search)}");
     return (json["shopping_results"]?.AsArray() ?? [])
         .Where(r => product.Matches((string?)r?["title"]) && r?["extracted_price"] is not null && r["second_hand_condition"] is null)
         .Select(r => new Found((string)r!["title"]!, (string?)r["source"] ?? "Unknown", (decimal)r["extracted_price"]!,
