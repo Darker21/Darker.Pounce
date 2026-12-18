@@ -1,0 +1,114 @@
+# Tests every change and builds exactly what would be deployed. It has no access to AWS.
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  lint:
+    name: Lint
+    uses: ./.github/workflows/lint.yml
+
+  test:
+    name: Test
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Each job has its own cache, because they need different packages.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('src/**/*.csproj', 'tests/**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      # The stack tests run CDK, which needs Node.js.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: dotnet build Pounce.slnx
+      - name: Test and measure coverage
+        run: >-
+          dotnet test --solution Pounce.slnx --no-build --results-directory artifacts/coverage
+          --coverage --coverage-output-format cobertura
+      # Only counts projects that a test loads, so a project with no tests at all won't show up here.
+      - name: Check coverage is at least 80% of lines
+        run: |
+          dotnet tool restore
+          code=0
+          dotnet reportgenerator "-reports:artifacts/coverage/*.cobertura.xml" -targetdir:artifacts/coverage/report \
+            -reporttypes:MarkdownSummaryGithub "-assemblyfilters:+Pounce.*;-*.Tests" \
+            minimumCoverageThresholds:lineCoverage=80 || code=$?
+          cat artifacts/coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+  package:
+    name: Package
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Each job has its own cache, because they need different packages.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('src/**/*.csproj', 'tests/**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      # The website is slowest and shares no code with the rest, so it's published alongside them.
+      # The others share Pounce.Core, so they take turns.
+      - name: Publish
+        run: |
+          dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web > web.log 2>&1 &
+          web=$!
+          others=0
+          { dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api &&
+            dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker &&
+            dotnet build src/Pounce.Infrastructure; } || others=$?
+          website=0
+          wait "$web" || website=$?
+          cat web.log
+          if [ "$website" -ne 0 ] || [ "$others" -ne 0 ]; then
+            echo "::error::Publishing failed (website: $website, others: $others)"
+            exit 1
+          fi
+      - run: npx cdk synth --strict --quiet
+      # A tar file keeps file permissions, which uploading a folder would lose.
+      - name: Pack for deployment
+        if: github.event_name == 'push'
+        run: tar -czf pounce.tar.gz -C artifacts cdk.out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: pounce
+          path: pounce.tar.gz
+          if-no-files-found: error
+          # If it has expired, rerun the build for that commit.
+          retention-days: 7

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fixes the style of the C# files being committed, the same way the Lint workflow checks them.
+# Turn it on once per clone: git config core.hooksPath .githooks
+set -e
+
+list=$(mktemp)
+trap 'rm -f "$list"' EXIT
+git diff --cached --name-only --diff-filter=ACMR -- 'src/*.cs' 'tests/*.cs' > "$list"
+[ -s "$list" ] || exit 0
+
+# A partly staged file can't be fixed and staged without also committing the part that was left out.
+partial=$(git diff --name-only -- 'src/*.cs' 'tests/*.cs' | grep -Fxf "$list" || true)
+if [ -n "$partial" ]; then
+  echo "These files are only partly staged, so their style can't be fixed safely:" >&2
+  echo "$partial" | sed 's/^/  /' >&2
+  echo "Stage or stash the rest, or skip this check with: git commit --no-verify" >&2
+  exit 1
+fi
+
+echo "Checking C# style..."
+tr '\n' '\0' < "$list" | xargs -0 dotnet format Pounce.slnx --severity warn --verbosity quiet --include
+fixed=$(git diff --name-only -- 'src/*.cs' 'tests/*.cs' | grep -Fxf "$list" || true)
+if [ -n "$fixed" ]; then
+  echo "Fixed the style of:"
+  echo "$fixed" | sed 's/^/  /'
+  tr '\n' '\0' < "$list" | xargs -0 git add --
+fi

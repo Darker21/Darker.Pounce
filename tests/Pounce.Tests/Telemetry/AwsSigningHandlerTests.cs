@@ -34,7 +34,8 @@ public class AwsSigningHandlerTests
             "AWS_ACCESS_KEY_ID" => "AKIDEXAMPLE",
             "AWS_SECRET_ACCESS_KEY" => "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
             _ => null,
-        }) { InnerHandler = capture };
+        })
+        { InnerHandler = capture };
         using var client = new HttpClient(handler);
         using var request = new HttpRequestMessage(new HttpMethod(method), "https://example.amazonaws.com/");
 
