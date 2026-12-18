@@ -1,0 +1,21 @@
+{
+  "interactiveLogin": false,
+  "tokenCallbacks": [
+    {
+      "issuerId": "pounce",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "client_id",
+          "match": "pounce-web",
+          "claims": {
+            "sub": "dev-person",
+            "email": "owner@pounce.example",
+            "aud": ["pounce-web"],
+            "cognito:groups": ["Owner"]
+          }
+        }
+      ]
+    }
+  ]
+}

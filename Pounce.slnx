@@ -9,5 +9,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Pounce.Infrastructure.Tests/Pounce.Infrastructure.Tests.csproj" />
     <Project Path="tests/Pounce.Tests/Pounce.Tests.csproj" />
+    <Project Path="tests/Pounce.Web.Tests/Pounce.Web.Tests.csproj" />
   </Folder>
 </Solution>

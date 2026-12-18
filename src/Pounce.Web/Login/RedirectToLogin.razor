@@ -1,0 +1,8 @@
+@inject NavigationManager Navigation
+
+<PageTitle>Signing in - Pounce</PageTitle>
+<MudText Typo="Typo.h1" Class="mb-6">Signing in</MudText>
+
+@code {
+    protected override void OnInitialized() => Navigation.NavigateToLogin("authentication/login");
+}

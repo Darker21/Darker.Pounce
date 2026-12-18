@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Amazon.CDK;
@@ -20,6 +21,7 @@ public sealed class Stacks : IDisposable
             var path = Directory.CreateDirectory(Path.Combine(_folder, folder)).FullName;
             File.WriteAllText(Path.Combine(path, "placeholder.txt"), folder);
         }
+        File.WriteAllText(Path.Combine(_folder, "web/wwwroot", "index.html"), "<script type=\"importmap\">{\r\n}</script>");
         var app = new App();
         var environment = new Amazon.CDK.Environment { Account = "111111111111", Region = "eu-west-2" };
         var data = new DataStack(app, "Data", new StackProps { Env = environment });
@@ -51,6 +53,51 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         var groups = Stacks.Find(stacks.Data, "AWS::Cognito::UserPoolGroup").Select(g => (string?)g["GroupName"]);
         Assert.Equal(["Admin", "Member", "Owner"], groups.Order());
     }
+
+    [Fact]
+    public void Everyone_needs_an_authenticator_app()
+    {
+        // Cognito can't require this for Owners alone.
+        var pool = Assert.Single(Stacks.Find(stacks.Data, "AWS::Cognito::UserPool"));
+        Assert.Equal("ON", (string?)pool["MfaConfiguration"]);
+        Assert.Equal(["SOFTWARE_TOKEN_MFA"], pool["EnabledMfas"]!.AsArray().Select(m => (string?)m));
+    }
+
+    [Fact]
+    public void Sign_in_pages_have_the_style_they_need()
+    {
+        Assert.Equal(2, (int)Assert.Single(Stacks.Find(stacks.Data, "AWS::Cognito::UserPoolDomain"))["ManagedLoginVersion"]!);
+        Assert.Single(Stacks.Find(stacks.App, "AWS::Cognito::ManagedLoginBranding"));
+    }
+
+    [Fact]
+    public void Website_sign_in_uses_codes_and_has_no_secret()
+    {
+        var client = Assert.Single(Stacks.Find(stacks.App, "AWS::Cognito::UserPoolClient"));
+        Assert.Equal(["code"], client["AllowedOAuthFlows"]!.AsArray().Select(f => (string?)f));
+        Assert.False((bool)client["GenerateSecret"]!);
+    }
+
+    [Fact]
+    public void Api_is_told_which_login_provider_to_trust()
+    {
+        var api = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.Api");
+        Assert.NotNull(api["Environment"]!["Variables"]!["Login__Authority"]);
+        Assert.NotNull(api["Environment"]!["Variables"]!["Login__ClientId"]);
+    }
+
+    [Fact]
+    public void Pages_may_only_run_our_own_scripts()
+    {
+        var policy = Assert.Single(Stacks.Find(stacks.App, "AWS::CloudFront::ResponseHeadersPolicy"))
+            ["ResponseHeadersPolicyConfig"]!["SecurityHeadersConfig"]!["ContentSecurityPolicy"]!["ContentSecurityPolicy"]!.ToJsonString(Readable);
+        var scripts = policy.Split(';').Single(p => p.Contains("script-src"));
+        // Browsers read Windows line endings as plain ones, so the fingerprint must too.
+        var fingerprint = Convert.ToBase64String(SHA256.HashData("{\n}"u8));
+        Assert.Equal($" script-src 'self' 'wasm-unsafe-eval' 'sha256-{fingerprint}'", scripts);
+    }
+
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     [Fact]
     public void Database_and_accounts_are_protected_from_deletion()

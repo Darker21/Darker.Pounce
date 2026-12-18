@@ -1,0 +1,40 @@
+@page "/authentication/{action}"
+@attribute [AllowAnonymous]
+
+<PageTitle>@Title - Pounce</PageTitle>
+
+<RemoteAuthenticatorView Action="@Action">
+    <LoggingIn><MudText Typo="Typo.h1">Signing in</MudText></LoggingIn>
+    <CompletingLoggingIn><MudText Typo="Typo.h1">Signing in</MudText></CompletingLoggingIn>
+    <LogOut><MudText Typo="Typo.h1">Signing out</MudText></LogOut>
+    <CompletingLogOut><MudText Typo="Typo.h1">Signing out</MudText></CompletingLogOut>
+    <LogOutSucceeded>
+        <MudText Typo="Typo.h1" Class="mb-4">You’re signed out</MudText>
+        <MudText Class="mb-6">Pounce keeps checking prices while you’re away.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Href="/">Sign in</MudButton>
+    </LogOutSucceeded>
+    <LogInFailed>
+        <MudText Typo="Typo.h1" Class="mb-4">You’re not signed in</MudText>
+        <MudText Class="mb-6">Something went wrong while signing you in. Try again, and if it keeps happening, close this tab and open Pounce in a new one.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Href="/">Try again</MudButton>
+    </LogInFailed>
+    <LogOutFailed>
+        <MudText Typo="Typo.h1" Class="mb-4">You may still be signed in</MudText>
+        <MudText Class="mb-6">Something went wrong while signing you out. On a shared computer, close the browser to be safe.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Href="/">Go to watch list</MudButton>
+    </LogOutFailed>
+</RemoteAuthenticatorView>
+
+@code {
+    [Parameter]
+    public string? Action { get; set; }
+
+    private string Title => Action switch
+    {
+        "logged-out" => "Signed out",
+        "login-failed" => "Not signed in",
+        "logout" or "logout-callback" => "Signing out",
+        "logout-failed" => "Not signed out",
+        _ => "Signing in",
+    };
+}

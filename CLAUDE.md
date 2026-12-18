@@ -35,6 +35,7 @@ Pounce is a private web app that watches product prices across UK shops and aler
 
 - Cover the rules above, shop group selection, check frequency and duplicate blocking with automated tests.
 - Use fake price sources in tests. Automated tests never call a real or paid source.
+- Give every Razor component bUnit tests, starting from `WebTest`. Test what people see and can do, not MudBlazor's own markup. bUnit has no real browser, so still check layout, contrast and focus by hand.
 - Run database tests against PostgreSQL in Docker. Test DSQL-specific behaviour separately.
 
 ## Interface rules
@@ -67,6 +68,12 @@ A Git hook can fix the style of C# files as you commit them. Turn it on once per
 git config core.hooksPath .githooks
 ```
 
+Signing in locally needs a pretend login server. It signs you in as an Owner straight away, so signing out only lasts until the next page. Change the role in `dev/login-server.json`. Never deploy mock settings: the Build workflow runs `.github/check-no-mocks.sh` to catch them. Run the website and API too:
+
+```powershell
+docker run --rm -d --name pounce-login -p 127.0.0.1:8090:8080 -v "${PWD}/dev/login-server.json:/config.json:ro" -e JSON_CONFIG_PATH=/config.json ghcr.io/navikt/mock-oauth2-server:8.1.0
+```
+
 To see traces, logs and metrics locally, start Grafana, set the address, then run the API. Grafana is at `http://localhost:3000`:
 
 ```powershell
@@ -85,14 +92,15 @@ npx cdk synth --strict   # builds the templates without changing AWS
 npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
 ```
 
-The first deployment of `PounceData` needs `--parameters PounceData:AlertEmail=<address>` for spending alerts. Never commit the address.
+The first deployment of `PounceData` needs `--parameters PounceData:AlertEmail=<address>` for spending alerts. Never commit the address. Create accounts with `deploy/add-user.ps1`, which emails a real person, so ask first.
 
-The Build workflow runs these checks on every pull request, and needs tests to cover at least 80% of lines. The Deploy workflow changes AWS, so ask before starting it with "deploy". It needs two GitHub secrets: `AWS_DEPLOY_ROLE`, from `deploy/github-role.yaml`, and `ALERT_EMAIL`.
+The Build workflow runs these checks on every pull request, and needs tests to cover at least 80% of lines in every project under `src`. The Deploy workflow changes AWS, so ask before starting it with "deploy". It needs two GitHub secrets: `AWS_DEPLOY_ROLE`, from `deploy/github-role.yaml`, and `ALERT_EMAIL`.
 
 - `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
 - `src/Pounce.Api`: the API, for Lambda or a container.
 - `src/Pounce.PriceChecker`: the scheduled price-check Lambda.
 - `src/Pounce.Core`: code shared by the API and Lambdas.
 - `src/Pounce.Infrastructure`: the AWS stacks.
-- `tests/Pounce.Tests`: tests for the app.
+- `tests/Pounce.Tests`: tests for the API and shared code.
+- `tests/Pounce.Web.Tests`: tests for the website.
 - `tests/Pounce.Infrastructure.Tests`: tests for the AWS stacks. These need Node.js too.
