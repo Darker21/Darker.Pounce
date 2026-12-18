@@ -1,0 +1,52 @@
+{
+  "data": {
+    "amazonProduct": {
+      "offersPaginated": {
+        "offers": [
+          {
+            "price": {
+              "symbol": "\u00a3",
+              "value": 2,
+              "currency": "GBP",
+              "display": "\u00a32.00"
+            },
+            "conditionIsNew": true,
+            "delivery": {
+              "price": {
+                "symbol": "\u00a3",
+                "value": 0.5,
+                "currency": "GBP",
+                "display": "\u00a30.50"
+              }
+            },
+            "seller": {
+              "name": "Sample seller"
+            }
+          },
+          {
+            "price": {
+              "symbol": "\u00a3",
+              "value": 1.5,
+              "currency": "GBP",
+              "display": "\u00a31.50"
+            },
+            "conditionIsNew": false,
+            "delivery": null,
+            "seller": null
+          },
+          {
+            "price": {
+              "symbol": "\u00a3",
+              "value": 3,
+              "currency": "GBP",
+              "display": "\u00a33.00"
+            },
+            "conditionIsNew": true,
+            "delivery": null,
+            "seller": null
+          }
+        ]
+      }
+    }
+  }
+}
