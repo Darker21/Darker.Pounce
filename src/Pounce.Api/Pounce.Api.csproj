@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.AspNetCoreServer.Hosting" Version="2.2.1" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
   </ItemGroup>
 
   <ItemGroup>

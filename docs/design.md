@@ -12,6 +12,7 @@ Pounce is a private web app that watches product prices across UK shops and aler
 | --- | --- |
 | Website | Blazor WebAssembly with MudBlazor |
 | API | One ASP.NET Core Minimal API on .NET 10, hosted in Lambda |
+| Tracing | OpenTelemetry, sent to X-Ray now and a self-hosted tool later |
 | Scheduler | EventBridge, every 15 minutes, starting a price-check Lambda |
 | Database | Aurora DSQL now, PostgreSQL at home, both through standard EF Core 10 |
 | Login | Cognito now, Authentik at home |
@@ -78,12 +79,26 @@ The API is an ordinary ASP.NET Core app, so it runs in a container with little c
 | Login | Cognito | Authentik |
 | Database | Aurora DSQL | PostgreSQL |
 | Alerts | SNS and channel Lambdas | Worker calls the same channel classes directly |
+| Traces | X-Ray, stored in a CloudWatch log group | Grafana, or anything else that accepts OpenTelemetry |
+| Logs | Console, collected by CloudWatch | Sent with the traces |
 
 Three choices keep the move cheap:
 
 - Use GUID keys and keep the app’s own user IDs, so changing login provider doesn’t orphan data.
 - Keep separate EF Core migrations for DSQL and PostgreSQL. PostgreSQL's are generated and DSQL's are written by hand.
 - Keep schedule, login and alert code behind interfaces.
+
+### Tracing
+
+Every part of the app uses OpenTelemetry, set up once in `Pounce.Core`. The [tracing test](findings/observability.md) showed the same build working on AWS and in an ordinary container, with only environment variables changed.
+
+- A trace covers the whole request or round of checks, including database queries and calls to price sources. Each log line carries its trace ID.
+- On AWS, traces go to our own log group and are kept for 14 days. Lambda's "active tracing" stays off, because it would split each trace in two.
+- Lambda pauses the app once it answers, so traces are sent just before that, waiting at most 2 seconds.
+- For outgoing calls, record only the host. Paths and query strings can hold secrets, such as Discord's webhook token.
+- Never record keys, tokens, webhook addresses, email addresses or who is watching a product.
+- For each price check, record the source, shop, result and cost.
+- SNS doesn't pass traces on. In milestone 5, send the trace ID with each message so an alert can be followed to its channel.
 
 ### Using DSQL
 
@@ -439,6 +454,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 - [ ] Set up separate build and deploy pipelines
 - [ ] Add the AWS budget alert and log retention
 - [ ] Set up login with three roles, closed sign-up and the first Owner
+- [x] Add tracing to the API, price checker and AWS stack
 
 **Done when** the Owner can sign in to an empty deployed site.
 
