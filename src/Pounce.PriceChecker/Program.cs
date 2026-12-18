@@ -2,12 +2,22 @@ using Amazon.Lambda.Core;
 using Amazon.Lambda.RuntimeSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using Pounce.Core.Checks;
+using Pounce.Core.Telemetry;
+using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 await using var services = new ServiceCollection()
-    .AddLogging(logging => logging.AddSimpleConsole(options => options.SingleLine = true))
+    .AddLogging(logging => logging
+        .AddSimpleConsole(options => options.SingleLine = true)
+        // These lines include full addresses, which can hold secrets.
+        .AddFilter("System.Net.Http.HttpClient", LogLevel.Warning))
+    .AddPounceTelemetry()
     .AddScoped<IPriceCheckJob, PriceCheckJob>()
     .BuildServiceProvider(validateScopes: true);
+
+// There's no web host here to start tracing, so ask for it directly.
+services.GetRequiredService<TracerProvider>();
 
 // Lambda sets this variable. Without it, run one round and stop.
 if (Environment.GetEnvironmentVariable("AWS_LAMBDA_RUNTIME_API") is null)

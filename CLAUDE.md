@@ -11,7 +11,7 @@ Pounce is a private web app that watches product prices across UK shops and aler
 
 ## Stack
 
-.NET 10, C#, Blazor WebAssembly with MudBlazor 9, one ASP.NET Core Minimal API hosted in Lambda, EF Core, Aurora DSQL (PostgreSQL at home), Cognito, SNS and AWS CDK. If a MudBlazor MCP server is connected, use it to check component parameters instead of guessing.
+.NET 10, C#, Blazor WebAssembly with MudBlazor 9, one ASP.NET Core Minimal API hosted in Lambda, EF Core, Aurora DSQL (PostgreSQL at home), Cognito, SNS, OpenTelemetry and AWS CDK. If a MudBlazor MCP server is connected, use it to check component parameters instead of guessing.
 
 ## How we work
 
@@ -28,7 +28,7 @@ Pounce is a private web app that watches product prices across UK shops and aler
 - Roles are enforced in the API, not only hidden in the interface.
 - Never fetch or scrape Amazon pages. Read other retailers' pages only where their terms allow it.
 - All price sources go through `IPriceSource` and its related interfaces. Schedule, login and alert code stays behind interfaces too.
-- Never commit, log or print API keys, tokens or webhook URLs. Use .NET user secrets locally and AWS Secrets Manager or Parameter Store when deployed.
+- Never commit, log, trace or print API keys, tokens or webhook URLs. Use .NET user secrets locally and AWS Secrets Manager or Parameter Store when deployed.
 - Every destructive action can be undone, even after a confirmation.
 
 ## Tests
@@ -58,6 +58,13 @@ dotnet test --solution Pounce.slnx
 dotnet run --project src/Pounce.Web            # http://localhost:5046
 dotnet run --project src/Pounce.Api            # http://localhost:5100/api/health
 dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
+```
+
+To see traces, logs and metrics locally, start Grafana, set the address, then run the API. Grafana is at `http://localhost:3000`:
+
+```powershell
+docker run --rm -d --name pounce-grafana -p 127.0.0.1:3000:3000 -p 127.0.0.1:4317:4317 grafana/otel-lgtm:0.44.0
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4317"; $env:OTEL_SERVICE_NAME = "pounce-api"
 ```
 
 The AWS stacks need Node.js 22 or later. Publish first, because the stacks include the published files:

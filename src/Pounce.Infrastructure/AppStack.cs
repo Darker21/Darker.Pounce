@@ -32,10 +32,16 @@ public sealed class AppStackProps : StackProps
 public sealed class AppStack : Stack
 {
     private readonly AppStackProps _props;
+    private readonly LogGroup _traces;
 
     public AppStack(Construct scope, string id, AppStackProps props) : base(scope, id, props)
     {
         _props = props;
+        _traces = new LogGroup(this, "Traces", new LogGroupProps
+        {
+            Retention = RetentionDays.TWO_WEEKS,
+            RemovalPolicy = RemovalPolicy.DESTROY,
+        });
 
         var apiFunction = AddFunction("Api", "Pounce.Api", "api", Duration.Seconds(29));
         var priceChecker = AddFunction("PriceChecker", "Pounce.PriceChecker", "price-checker", Duration.Minutes(5));
@@ -106,7 +112,15 @@ public sealed class AppStack : Stack
                 Retention = RetentionDays.TWO_WEEKS,
                 RemovalPolicy = RemovalPolicy.DESTROY,
             }),
-            Environment = new Dictionary<string, string> { ["Database__Host"] = $"{database.AttrIdentifier}.dsql.{Region}.on.aws" },
+            // Lambda's own "active tracing" stays off: it uses an older format, which would split each trace in two.
+            Environment = new Dictionary<string, string>
+            {
+                ["Database__Host"] = $"{database.AttrIdentifier}.dsql.{Region}.on.aws",
+                ["OTEL_SERVICE_NAME"] = $"pounce-{folder}",
+                ["OTEL_EXPORTER_OTLP_ENDPOINT"] = $"https://xray.{Region}.amazonaws.com",
+                ["OTEL_EXPORTER_OTLP_HEADERS"] = $"x-aws-log-group={_traces.LogGroupName},x-aws-log-stream={folder}",
+                ["TELEMETRY_SIGNING_REGION"] = Region,
+            },
         });
         // Ordinary access only. Changing tables needs dsql:DbConnectAdmin, which the app never has.
         function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
@@ -114,6 +128,9 @@ public sealed class AppStack : Stack
             Actions = ["dsql:DbConnect"],
             Resources = [database.AttrResourceArn],
         }));
+        // X-Ray writes to the log group as this function, so it needs both. The X-Ray action can't be limited to a resource.
+        function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps { Actions = ["xray:PutTraceSegments"], Resources = ["*"] }));
+        _traces.GrantWrite(function);
         return function;
     }
 

@@ -85,6 +85,22 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
+    public void App_sends_traces_to_our_own_log_group()
+    {
+        var functions = Stacks.Find(stacks.App, "AWS::Lambda::Function").Where(f => ((string?)f["Handler"])!.StartsWith("Pounce.")).ToList();
+        Assert.Equal(2, functions.Count);
+        Assert.All(functions, function =>
+        {
+            var settings = function["Environment"]!["Variables"]!;
+            Assert.Equal("https://xray.eu-west-2.amazonaws.com", (string?)settings["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+            Assert.Equal("eu-west-2", (string?)settings["TELEMETRY_SIGNING_REGION"]);
+            Assert.Contains("x-aws-log-group=", settings["OTEL_EXPORTER_OTLP_HEADERS"]!.ToJsonString());
+            // Lambda's own tracing would split each trace in two.
+            Assert.Null(function["TracingConfig"]);
+        });
+    }
+
+    [Fact]
     public void Logs_are_kept_for_two_weeks()
     {
         var groups = Stacks.Find(stacks.App, "AWS::Logs::LogGroup");
