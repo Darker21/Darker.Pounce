@@ -1,0 +1,458 @@
+# Pounce: price tracker design
+
+Agreed with Jacob on 18 December 2026. This copy is the one to keep up to date. Interface rules are in [brand-guidelines.md](brand-guidelines.md).
+
+## Summary
+
+Pounce is a private web app that watches product prices across UK shops and alerts its user when something is worth buying. It runs serverless on AWS first, then moves to a home lab.
+
+**Reliable price data is the biggest risk.** Test the price sources against 10 real products before building anything else.
+
+| Area | Choice |
+| --- | --- |
+| Website | Blazor WebAssembly with MudBlazor |
+| API | One ASP.NET Core Minimal API on .NET 10, hosted in Lambda |
+| Scheduler | EventBridge, every 15 minutes, starting a price-check Lambda |
+| Database | Aurora DSQL now, PostgreSQL at home |
+| Login | Cognito now, Authentik at home |
+| Alerts | SNS feeding one small Lambda per channel |
+| Infrastructure | AWS CDK, with separate build and deploy pipelines |
+| Hosting cost | Close to nothing for one user; price data is the main expense |
+
+## Version one
+
+Version one serves one user and proves the whole loop: add products, check prices within a budget, and send an alert. Everything in the right-hand column has room in the design but waits.
+
+| Area | In version one | Later |
+| --- | --- | --- |
+| Price sources | Two sources picked by the source test, plus manual entry | More sources and shops |
+| Price rules | Below a target price, per item and including delivery | Lowest in N days; percentage below usual price |
+| Adding products | Add several in one request; block duplicates | Duplicate a row to copy its settings |
+| Watch length | 90-day default, 180-day maximum, “I bought it” button | Expiry reminders; limit on active watches per user |
+| Shop groups | Data model and shop rules, with groups loaded from configuration | Admin screens; private groups for members |
+| Limits | Checks per listing, requests per source, money per source and in total | Slow down at 80%; cost estimate when adding a watch |
+| Budget page | Spend summary, edit limits, pause switch, change history | Daily spend chart and forecast |
+| Alerts | Email and Discord, with a “Send test” button | ntfy, Pushover, custom webhooks |
+| Accounts | Owner, Admin and Member roles; sign-up closed | Discord login; sharing with friends |
+| Undo | Deleting or stopping a watch; budget changes | Every other destructive action, as each is built |
+
+## Architecture
+
+Everything starts on demand, so there is no always-on server to pay for.
+
+```mermaid
+flowchart LR
+    Browser -->|loads site| CF[CloudFront and S3]
+    Browser -->|signs in| Cognito
+    Browser -->|calls| API[API Lambda]
+    EB[EventBridge, every 15 minutes] --> PC[Price-check Lambda]
+    API --> DB[(Aurora DSQL)]
+    PC --> DB
+    API -->|searches, after a budget check| PS[Price sources]
+    PC -->|checks, after a budget check| PS
+    PC -->|one message per destination| SNS
+    SNS --> Email[Email Lambda]
+    SNS --> Discord[Discord Lambda]
+```
+
+The price-check Lambda is the only part that makes scheduled calls to paid providers. Searches made while adding products go through the API, using the same budget check.
+
+### Moving to the home lab
+
+The API is an ordinary ASP.NET Core app, so it runs in a container with little change. Around it, these parts are swapped:
+
+| Part | AWS | Home lab |
+| --- | --- | --- |
+| Website | S3 and CloudFront | Container behind Cloudflare Tunnel |
+| API | Lambda | The same app in a container |
+| Timer | EventBridge Scheduler | Cron or a background service |
+| Login | Cognito | Authentik |
+| Database | Aurora DSQL | PostgreSQL |
+| Alerts | SNS and channel Lambdas | Worker calls the same channel classes directly |
+
+Three choices keep the move cheap:
+
+- Use GUID keys and keep the app’s own user IDs, so changing login provider doesn’t orphan data.
+- Keep separate EF Core migrations for DSQL and PostgreSQL, because DSQL needs its own SQL for indexes.
+- Keep schedule, login and alert code behind interfaces.
+
+## Price sources
+
+A **shop** is where you would buy, such as Currys. A **price source** supplies the price, such as eBay’s API or Keepa. One source can cover many shops, and a shop can change source without anyone editing their watches.
+
+### Interfaces
+
+Each source is one class. Search and price reading are separate interfaces because some sources, such as manual entry, can’t search.
+
+```csharp
+public interface IPriceSource
+{
+    string Key { get; }   // "ebay", "canopy", "manual"
+}
+
+public interface IProductSearch : IPriceSource
+{
+    Task<IReadOnlyList<ListingCandidate>> SearchAsync(
+        ProductQuery query, IReadOnlyCollection<ShopRef> shops, CancellationToken ct);
+}
+
+public interface IPriceReader : IPriceSource
+{
+    Task<PriceResult> GetPriceAsync(ListingRef listing, CancellationToken ct);
+}
+```
+
+- `PriceResult` is one of `Found`, `NotFound`, `RateLimited` or `Failed`, so one broken shop never stops a run.
+- `Found` carries price, delivery, currency, stock, condition (new, refurbished or used) and seller.
+- Retries and timeouts sit on `HttpClient`. Limits and budgets sit in one wrapper around every source.
+- The user confirms each match once. Scheduled checks then read that saved listing and never search again.
+
+### Candidates
+
+Prices were seen in December 2026. Confirm them, and whether the terms allow storing price history, before signing up.
+
+| Source | Covers | Cost | To check |
+| --- | --- | --- | --- |
+| eBay Browse API | eBay listings | Free, 5,000 calls a day | Needs approval for live use |
+| Canopy | Amazon | 100 free requests a month, then $0.01 each | Amazon UK coverage |
+| Keepa | Amazon, with price history | From €49 a month plus VAT | Worth it only at higher volume |
+| Affiliate feeds, such as Awin | Many UK shops | Usually free | Approval by each shop |
+| Retailer pages | One shop each | Free | Only where the site’s terms allow it |
+| Manual entry | Anything | Free | Nothing |
+
+Amazon pages are not scraped. Amazon restricts automated access, so Amazon prices come only from a licensed source.
+
+## Data model
+
+Listings and prices are shared across users, while watches belong to one person. That lets one API call serve everyone watching the same listing without revealing who they are.
+
+The data is relational and the volume is small: 200 listings checked four times a day is about 292,000 price rows a year. SQL also answers questions such as “lowest in 90 days” without planning for them up front.
+
+| Table | Key fields | Notes |
+| --- | --- | --- |
+| `User` | Id, login provider ID, email | The app’s own ID is used everywhere else |
+| `PriceSource` | Key, enabled, default and maximum checks per day, request limit and period, cost per request | One row per source |
+| `Shop` | Name, source, ID within that source, enabled |  |
+| `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
+| `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
+| `ProductWatch` | `OwnerId`, name, target price, checks per day, expires at, status | Blank checks means use the group defaults |
+| `WatchShopGroup` | Watch, group |  |
+| `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
+| `Listing` | Source, shop, external ID, next check, last checked | Unique on source, shop and external ID |
+| `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing |
+| `PricePoint` | Listing, time, price, delivery, stock, condition |  |
+| `Budget` | Scope, monthly limit, warning level, paused | One for the platform, one per paid source |
+| `BudgetUsage` | Scope, month, limit, spent | Updated before each paid request |
+| `BudgetChange` | Who, when, old value, new value | Includes undos |
+| `SourceUsage` | Source, period, requests made |  |
+| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
+| `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
+| `Alert` | Watch, listing, price, created at |  |
+| `NotificationDelivery` | Alert, destination, status, attempts, sent at |  |
+| `UndoAction` | User, action, previous state, expires at, used at |  |
+
+Pack size sits on `WatchListing`, so one person’s correction can’t change someone else’s prices.
+
+## Watches and shop groups
+
+### Adding products
+
+One request adds one product or many, so there is a single path to build and test.
+
+1. The user opens “Add product requests” and clicks “Add product”.
+2. A wide dialog opens, full screen on phones. The user sets criteria and shops, searches, and confirms the matches.
+3. The product appears in a table on the main page. Clicking a row reopens the same dialog to edit it.
+4. “Add Product Watch” sends the whole table in one request.
+
+- The request saves everything or nothing. A problem row is highlighted using its `ClientId`, and the table stays as it was.
+- First price checks run after saving, so a slow shop can’t fail the request.
+- The unsaved table is kept in the browser, so a refresh doesn’t lose it.
+- A batch is limited to 25 products, and a repeated `RequestId` returns the first result.
+
+### Duplicates
+
+A user can’t watch the same listing twice. The check compares source, shop and external ID, never the name or full link.
+
+- It runs when a match is confirmed, within the unsaved table, in the API, and as a unique index in the database.
+- The message names only the user’s own watch and links to it. If that watch is paused or expired, the user can resume it.
+- Price history is shown from the day that user started watching, so it never hints that someone else already was.
+
+### Watch length
+
+Watches last 90 days by default and 180 at most, and both values can be changed by an admin. The API sets the expiry date.
+
+- An expired watch is paused, not deleted, and can be renewed.
+- “I bought it” ends a watch at once, from the item page or an alert.
+- A shared listing is checked while anyone still has an active watch on it.
+- A lower maximum applies to new watches and renewals only.
+
+### Choosing shops
+
+Each watch can use shared groups, single shops, or both:
+
+> (all selected groups + added shops) − excluded shops = shops checked
+
+- Excluding a shop always wins, and a disabled shop is skipped everywhere.
+- Watches stay linked to their groups, so one admin change reaches all of them.
+- A shop newly added to a group shows as “1 new shop to match” until the user confirms the product there.
+- A removed shop stops being checked, but its price history is kept.
+- One shared function applies this rule in the form, searches and scheduled checks.
+
+## Scheduling, limits and budgets
+
+Every paid request must pass a budget check before it is made. The default is one check per listing per day.
+
+### How often a listing is checked
+
+The first value that is set wins, and the result is then capped at the source’s maximum:
+
+1. The user’s own choice for that watch
+2. The group’s default for that shop, using the highest if several groups include it
+3. The source’s default, once a day
+
+A shared listing uses the highest frequency any of its watchers is entitled to.
+
+### Three limits
+
+| Limit | Purpose | Suggested start |
+| --- | --- | --- |
+| Checks per listing | Stops one item being checked too often | eBay 4 a day; Canopy 1 a day |
+| Requests per source | Protects free or quota-based sources | eBay 4,000 a day; Canopy 100 a month |
+| Money per source and in total | Caps the bill | £10 a month in total |
+
+Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. “Check now” counts towards every limit and has a cooldown.
+
+### Budget check
+
+The cost is reserved before the call, for both the source and the platform, in one transaction:
+
+```sql
+UPDATE budget_usage
+SET    spent_gbp = spent_gbp + @cost
+WHERE  scope = @scope AND month = @month
+  AND  spent_gbp + @cost <= limit_gbp;
+```
+
+If either update changes no row, the transaction is rolled back and the request isn’t made.
+
+- **Budget used up:** paid checks pause until the month resets or the limit is raised. Free sources carry on.
+- **Budget can’t be read:** no paid calls are made.
+- **Subscriptions:** the full monthly cost is counted on day one.
+- **Currency:** costs are converted at a fixed rate set slightly high, and compared with real invoices monthly.
+- **Editing a limit:** the current month’s usage row is updated in the same transaction.
+
+The Owner gets an alert at 80% and at 100%. Other users see only that paid checks are paused and when they resume.
+
+### Protecting price quality
+
+- A sudden large drop is checked again before any alert is sent.
+- Every listing shows when it was last checked, and the Owner is alerted when one keeps failing.
+
+## Alerts
+
+Users save destinations once on their profile, mark some as defaults, and can choose different ones for any watch.
+
+1. A price rule is met, and an `Alert` is saved. It won’t fire again until the price rises and drops back, or falls further.
+2. The app picks the watch’s own destinations, or the user’s defaults if none are set.
+3. It publishes one SNS message per destination, tagged with the channel type and carrying only the delivery ID.
+4. SNS filters on the tag and starts that channel’s Lambda, which looks up the destination and sends the message.
+
+| Channel | Phase | Notes |
+| --- | --- | --- |
+| Email | Version one | Sent through Amazon SES to the user’s verified Cognito address |
+| Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL |
+| ntfy | Later | Phone push; can be self-hosted at home |
+| Pushover | Later | Phone push; one-off cost per platform |
+| Custom webhook | Later | Needs the protections below |
+
+SES starts in a sandbox that sends only to verified addresses. That is enough for one user; sharing the app needs a sending domain and AWS approval.
+
+### Reliability
+
+- Each channel has its own Lambda and dead-letter queue, so one outage doesn’t hold up the others.
+- Alerts that were saved but not published are retried on the next run.
+- `NotificationDelivery` records each send, because SNS can occasionally deliver a message twice.
+
+### Custom webhook protections
+
+- Allow HTTPS only, block private and internal addresses at connection time, and don’t follow redirects.
+- Encrypt stored URLs and show only the last few characters.
+- Sign each message, use a short timeout, and switch a destination off after repeated failures.
+- At home, allow local addresses only from a list an admin manages.
+
+## Roles and security
+
+There are three roles, held as Cognito groups and enforced in the API. Hiding a page in the browser is not protection.
+
+| Ability | Owner | Admin | Member |
+| --- | --- | --- | --- |
+| See spend and edit budgets | Yes | No | No |
+| Pause all paid checks | Yes | No | No |
+| Assign roles | Yes | No | No |
+| Manage shops, groups and source limits | Yes | Yes | No |
+| Manage their own watches and destinations | Yes | Yes | Yes |
+
+- Public sign-up is off. Accounts are created by an Owner.
+- The first Owner is created through CDK or the AWS console, and the last Owner can’t be removed.
+- Owners must use two-step login.
+- Role changes take effect when the login token refreshes, which can take up to an hour by default.
+- Every record carries its owner’s ID, and every query filters on it.
+- The Owner can see request counts per user, but not what anyone is watching.
+- An AWS budget alert and short log retention are set up with the first deployment.
+
+## Undo
+
+Every destructive action shows a toast with an Undo button, even after the user has clicked “Confirm”.
+
+1. The change is applied immediately, and the API saves the previous state as an `UndoAction`.
+2. The toast shows for 10 seconds and stays open while the mouse or keyboard focus is on it.
+3. Undo calls `POST /undo/{undoId}`, which the API accepts for 60 seconds.
+
+- Deleted records are hidden and purged after 30 days. Adding the same listing again restores the old watch.
+- Only the person who made the change can undo it, and their permissions are checked again.
+- Undo is refused, with a reason, if the record has changed since.
+- One bulk action gets one undo.
+- A raised budget takes effect after the 60 seconds, because money already spent can’t be undone.
+- Disconnecting Discord deletes the webhook on Discord’s side only after the 60 seconds.
+
+Confirmation dialogs are kept for changes that affect money, other people or many items. Deleting a single watch needs only the toast.
+
+## API
+
+Names are provisional. Every endpoint needs a signed-in user, and destructive ones return an `undoId`.
+
+| Endpoint | Role | Purpose |
+| --- | --- | --- |
+| `POST /products/search` | Member | Search the chosen shops for matches |
+| `POST /product-watches` | Member | Add one or more watches |
+| `GET /product-watches` | Member | List the user’s watches |
+| `GET /product-watches/{id}` | Member | One watch, with prices since it started |
+| `PUT /product-watches/{id}` | Member | Change criteria, shops or frequency |
+| `POST /product-watches/{id}/renew` | Member | Extend the expiry date |
+| `POST /product-watches/{id}/check` | Member | Check now, subject to cooldown and limits |
+| `DELETE /product-watches/{id}` | Member | Stop a watch, including “I bought it” |
+| `GET /destinations`, `POST /destinations` | Member | List or add alert destinations |
+| `DELETE /destinations/{id}` | Member | Remove a destination |
+| `POST /destinations/{id}/test` | Member | Send a test alert |
+| `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
+| `PUT /budgets/{scope}` | Owner | Change a limit or warning level |
+| `POST /budgets/pause` | Owner | Pause or resume paid checks |
+| `POST /undo/{undoId}` | Member | Reverse a recent change |
+
+The add request carries a list even for one product:
+
+```csharp
+public record CreateProductWatchesRequest(
+    Guid RequestId,                                  // stops double submits
+    IReadOnlyList<ProductWatchRequest> Products);
+
+public record ProductWatchRequest(
+    Guid ClientId,                                   // links errors to table rows
+    string Name,
+    PriceCriteria Criteria,
+    ShopSelection Shops,                             // groups, added, excluded
+    IReadOnlyList<ConfirmedListing> Listings,
+    int? ChecksPerDay,                               // null = group defaults
+    int? WatchDays,                                  // null = 90
+    IReadOnlyList<Guid>? DestinationIds);            // null = user defaults
+```
+
+The API checks everything again, including that each listing is real and the user owns the destinations.
+
+## Risks and open questions
+
+Two risks could change the design, and both can be tested cheaply before the main build.
+
+| Risk | Why it matters | What to do |
+| --- | --- | --- |
+| Price sources don’t cover the wanted products | Without reliable prices, nothing else is worth building | Test 10 real products against the candidate sources first |
+| EF Core adapter for DSQL fails on .NET 10 | [Issue #722](https://github.com/awslabs/aurora-dsql-orms/issues/722), opened in October 2026, reports migrations crashing; it was still open on 23 November, and the adapter still targeted .NET 8 and EF Core 9 on 14 December | Build a small test project. If EF Core 10 fails, try EF Core 9 packages on .NET 10. If that fails, use the DSQL connector with Dapper, then DynamoDB as a last resort |
+| Source terms restrict storing prices | Price history depends on it | Read the terms during the source test |
+| DSQL migrations aren’t atomic | Each schema change commits separately, so a failure can leave one half applied | Keep migrations small; the [adapter](https://github.com/awslabs/aurora-dsql-orms/blob/main/dotnet/ef-core/README.md) makes them safe to rerun |
+| Scope keeps growing | Version one is already sizeable | New ideas go to the backlog unless version one can’t work without them |
+
+### Still to decide
+
+- [ ] Which 10 products should the source test use?
+- [ ] Which shops should version one support?
+- [ ] What should the first monthly API budget be? £10 is suggested.
+- [ ] What should the repository be called? Darker.Pounce is suggested.
+
+## Work plan
+
+Six milestones take version one from proving the risks to a usable app. Each task below is sized to become one GitHub issue.
+
+### 1. Prove the risks
+
+- [ ] Test candidate price sources with 10 real products, and record coverage, cost and terms
+- [ ] Choose the two sources for version one
+- [ ] Test the DSQL adapter on .NET 10: foreign keys, a second migration and a 90-day-low query
+- [ ] Run the same model against PostgreSQL in Docker
+
+**Done when** most of the 10 products have a reliable price and the database choice is settled.
+
+### 2. Foundations
+
+- [ ] Create the repository and .NET 10 solution: web, API, price checker, shared code and tests
+- [ ] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
+- [ ] Set up separate build and deploy pipelines
+- [ ] Add the AWS budget alert and log retention
+- [ ] Set up login with three roles, closed sign-up and the first Owner
+
+**Done when** the Owner can sign in to an empty deployed site.
+
+### 3. Price checking
+
+- [ ] Add the source interfaces, the first source and manual entry
+- [ ] Add listings, prices and the scheduled check
+- [ ] Work out price per item, including pack size and delivery
+- [ ] Add checks-per-listing and request limits
+- [ ] Add the budget check around every paid request, with a pause at 100%
+- [ ] Add the second source
+
+**Done when** prices are recorded daily for a week without going over budget.
+
+### 4. Adding and managing watches
+
+- [ ] Build search and match confirmation
+- [ ] Build the “Add product requests” page, dialog and table
+- [ ] Add the batch endpoint, with validation and repeat protection
+- [ ] Block duplicates in the form, API and database
+- [ ] Apply shop group rules, with groups loaded from configuration
+- [ ] Build the watch list and detail page with price history
+- [ ] Add expiry, renewal and “I bought it”
+
+**Done when** several products can be added, viewed and stopped from the site.
+
+### 5. Alerts
+
+- [ ] Add the target-price rule and alert records
+- [ ] Publish to SNS, with retry for unsent alerts
+- [ ] Add the email channel through SES
+- [ ] Add “Connect Discord” and its channel
+- [ ] Add destinations, defaults, per-watch choices and “Send test”
+- [ ] Recheck sudden drops, and alert the Owner about failing listings
+
+**Done when** a real price drop reaches both email and Discord once.
+
+### 6. Budgets and undo
+
+- [ ] Build the Budget page: summary, edit, pause and history
+- [ ] Add the shared undo table, endpoint and toast
+- [ ] Add undo for stopping a watch and for budget changes
+
+**Done when** the Owner can change a budget and undo it from the site.
+
+### Backlog
+
+- [ ] Rules for lowest in N days and percentage below usual price
+- [ ] Slow paid checks at 80%, and estimate cost when adding a watch
+- [ ] Spend chart and forecast
+- [ ] Admin screens for shops, groups and source limits
+- [ ] Expiry reminders and a limit on active watches per user
+- [ ] Duplicate a row when adding products
+- [ ] ntfy and Pushover channels
+- [ ] Custom webhooks
+- [ ] Discord login
+- [ ] Private groups for members
+- [ ] Home lab deployment

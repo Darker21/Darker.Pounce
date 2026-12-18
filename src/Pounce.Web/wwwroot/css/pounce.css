@@ -1,0 +1,55 @@
+/* Small additions MudBlazor's theme can't express. Load this AFTER MudBlazor.min.css.
+   Colours come from the theme's variables, so light and dark mode both work. */
+
+/* MudBlazor removes the keyboard focus outline. Put it back. Text fields are left out
+   because their own border turns Primary and thicker on focus. */
+:is(a, button, summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible,
+.mud-button-root:has(input:focus-visible) {
+    outline: 3px solid var(--mud-palette-primary) !important;
+    outline-offset: 2px;
+}
+
+/* Filled toasts have their own background, so match the outline to their text. */
+.mud-snackbar :is(a, button):focus-visible {
+    outline-color: currentColor !important;
+}
+
+/* Comfortable touch targets. Medium MudButtons already reach 44px through the theme. */
+.mud-nav-link {
+    min-height: 44px;
+}
+
+.mud-snackbar .mud-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+}
+
+/* MudBlazor fixes these at 12px; our smallest text is 14px. */
+.mud-input-helper-text,
+.mud-chip.mud-chip-size-small {
+    font-size: .875rem;
+}
+
+/* Status chips are bold, as in the designs. */
+.mud-chip {
+    font-weight: 700;
+}
+
+/* Prices line up in columns. */
+.pounce-price {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pounce-strong {
+    font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

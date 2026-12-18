@@ -1,0 +1,53 @@
+# Pounce
+
+Pounce is a private web app that watches product prices across UK shops and alerts its owner when one reaches their target. It has one user for now. It runs serverless on AWS first and moves to a home lab later.
+
+## Where things are
+
+- `docs/design.md`: scope, architecture, data model, API and work plan. Read the relevant section before starting a task.
+- `docs/brand-guidelines.md` and `docs/screens/`: how the interface looks and reads.
+- `.claude/rules/ui/`: short interface rules that load with Razor, CSS and theme files.
+- `docs/findings/`: results of tests and decisions made along the way.
+
+## Stack
+
+.NET 10, C#, Blazor WebAssembly with MudBlazor 9, one ASP.NET Core Minimal API hosted in Lambda, EF Core, Aurora DSQL (PostgreSQL at home), Cognito, SNS and AWS CDK. If a MudBlazor MCP server is connected, use it to check component parameters instead of guessing.
+
+## How we work
+
+- Work through the milestones in `docs/design.md` in order. Stop at each "Done when" and show me the result before starting the next.
+- Build only what is in version one. Put new ideas in the backlog.
+- If the design is wrong or unclear, say so and ask. When we change a decision, update `docs/design.md` in the same pull request.
+- Work on a branch and open a pull request for each task. Never push straight to `main`.
+- **Ask first before** creating or changing anything in AWS, signing up for a service, making a paid request, or adding a paid dependency.
+
+## Rules that must not break
+
+- Every paid price request reserves its cost in the database before the call. If the budget can't be read, don't call.
+- Every query for a user's data filters on `OwnerId`. Never reveal, even through an error or price history, that someone else watches the same listing.
+- Roles are enforced in the API, not only hidden in the interface.
+- Never fetch or scrape Amazon pages. Read other retailers' pages only where their terms allow it.
+- All price sources go through `IPriceSource` and its related interfaces. Schedule, login and alert code stays behind interfaces too.
+- Never commit, log or print API keys, tokens or webhook URLs. Use .NET user secrets locally and AWS Secrets Manager or Parameter Store when deployed.
+- Every destructive action can be undone, even after a confirmation.
+
+## Tests
+
+- Cover the rules above, shop group selection, check frequency and duplicate blocking with automated tests.
+- Use fake price sources in tests. Automated tests never call a real or paid source.
+- Run database tests against PostgreSQL in Docker. Test DSQL-specific behaviour separately.
+
+## Interface rules
+
+- Use MudBlazor components and theme colours. Never write a hex value, font size or font weight in a component.
+- Use at most one `Variant.Filled` `Color.Primary` button per page or dialog.
+- Meet WCAG 2.2 AA in light and dark mode. Never show status by colour alone.
+- Write interface text in British English, sentence case, without exclamation marks.
+- Before finishing interface work, check it in light and dark mode, at 320px wide, and using only the keyboard.
+- If you change the theme, recheck contrast and update `docs/brand-guidelines.md` and `.claude/rules/ui/` too.
+
+If a request conflicts with any of these rules, say so and ask before going ahead.
+
+## Commands
+
+Add the build, test and run commands here once the solution exists.
