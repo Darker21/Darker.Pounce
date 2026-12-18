@@ -6,14 +6,14 @@ Agreed with Jacob on 18 December 2026. This copy is the one to keep up to date. 
 
 Pounce is a private web app that watches product prices across UK shops and alerts its user when something is worth buying. It runs serverless on AWS first, then moves to a home lab.
 
-**Reliable price data is the biggest risk.** Test the price sources against 10 real products before building anything else.
+**Reliable price data is the biggest risk.** The [source test](findings/price-sources.md) found good Amazon prices through Canopy, but no reliable source yet for other UK shops.
 
 | Area | Choice |
 | --- | --- |
 | Website | Blazor WebAssembly with MudBlazor |
 | API | One ASP.NET Core Minimal API on .NET 10, hosted in Lambda |
 | Scheduler | EventBridge, every 15 minutes, starting a price-check Lambda |
-| Database | Aurora DSQL now, PostgreSQL at home |
+| Database | Aurora DSQL now, PostgreSQL at home, both through standard EF Core 10 |
 | Login | Cognito now, Authentik at home |
 | Alerts | SNS feeding one small Lambda per channel |
 | Infrastructure | AWS CDK, with separate build and deploy pipelines |
@@ -25,7 +25,7 @@ Version one serves one user and proves the whole loop: add products, check price
 
 | Area | In version one | Later |
 | --- | --- | --- |
-| Price sources | Two sources picked by the source test, plus manual entry | More sources and shops |
+| Price sources | Canopy for Amazon and Awin feeds for other shops, both subject to the checks below, plus manual entry | More sources and shops |
 | Price rules | Below a target price, per item and including delivery | Lowest in N days; percentage below usual price |
 | Adding products | Add several in one request; block duplicates | Duplicate a row to copy its settings |
 | Watch length | 90-day default, 180-day maximum, “I bought it” button | Expiry reminders; limit on active watches per user |
@@ -73,12 +73,24 @@ The API is an ordinary ASP.NET Core app, so it runs in a container with little c
 Three choices keep the move cheap:
 
 - Use GUID keys and keep the app’s own user IDs, so changing login provider doesn’t orphan data.
-- Keep separate EF Core migrations for DSQL and PostgreSQL, because DSQL needs its own SQL for indexes.
+- Keep separate EF Core migrations for DSQL and PostgreSQL. PostgreSQL's are generated and DSQL's are written by hand.
 - Keep schedule, login and alert code behind interfaces.
+
+### Using DSQL
+
+Pounce uses standard EF Core 10 with the AWS DSQL connector, not the AWS EF Core adapter. The adapter crashes on EF Core 10, and version 1.0.0 can silently remove foreign keys. The [database test](findings/database.md) has the details. Look at the adapter again when it supports EF Core 10.
+
+- Start every transaction as `REPEATABLE READ`, the only level DSQL accepts.
+- Retry the whole transaction when DSQL reports a write conflict (`40001`).
+- Run each schema change as its own statement that is safe to repeat, and never run two migrations at once.
+- Wait for background index builds and constraint checks to finish before a deployment carries on.
+- To add a required column, add it as optional, set a default, fill in old rows, then add and validate a check.
+- Change at most 3,000 rows in one transaction.
+- Recheck the custom migration history class on every EF Core upgrade, because it relies on internal provider code.
 
 ## Price sources
 
-A **shop** is where you would buy, such as Currys. A **price source** supplies the price, such as eBay’s API or Keepa. One source can cover many shops, and a shop can change source without anyone editing their watches.
+A **shop** is where you would buy, such as Currys. A **price source** supplies the price, such as Canopy or an Awin feed. One source can cover many shops, and a shop can change source without anyone editing their watches.
 
 ### Interfaces
 
@@ -104,21 +116,32 @@ public interface IPriceReader : IPriceSource
 
 - `PriceResult` is one of `Found`, `NotFound`, `RateLimited` or `Failed`, so one broken shop never stops a run.
 - `Found` carries price, delivery, currency, stock, condition (new, refurbished or used) and seller.
+- Delivery and stock can be unknown. Canopy reports £0 delivery even when it's only free on a first order, so that counts as unknown.
 - Retries and timeouts sit on `HttpClient`. Limits and budgets sit in one wrapper around every source.
-- The user confirms each match once. Scheduled checks then read that saved listing and never search again.
+- The user confirms each match once. Scheduled checks then read that saved listing and never search again. This step is essential: automatic matching chose the wrong product for 2 of 10 in the source test.
+- Match on a barcode or part number where the source gives one, before falling back to the title.
 
-### Candidates
+### Chosen sources
 
-Prices were seen in December 2026. Confirm them, and whether the terms allow storing price history, before signing up.
+Chosen on 18 December 2026 after the [source test](findings/price-sources.md).
 
-| Source | Covers | Cost | To check |
+| Source | Covers | Cost | Before using it |
 | --- | --- | --- | --- |
-| eBay Browse API | eBay listings | Free, 5,000 calls a day | Needs approval for live use |
-| Canopy | Amazon | 100 free requests a month, then $0.01 each | Amazon UK coverage |
-| Keepa | Amazon, with price history | From €49 a month plus VAT | Worth it only at higher volume |
-| Affiliate feeds, such as Awin | Many UK shops | Usually free | Approval by each shop |
-| Retailer pages | One shop each | Free | Only where the site’s terms allow it |
+| Canopy | Amazon UK | 100 free requests a month, then $0.01 each; about $2 a month for 10 products checked daily | Canopy confirms how it gets Amazon's data and that prices may be stored |
+| Awin feeds | UK shops that approve us | Free to join | Awin accepts a private app, the shops we want offer feeds, and their terms allow storing prices |
 | Manual entry | Anything | Free | Nothing |
+
+If Canopy can't confirm both points, don't use it, and choose another source for Amazon. Awin hasn't been tested. If it isn't possible, eBay is the fallback. Work can start with manual entry, and with Canopy once it confirms, while Awin is decided.
+
+Sources not chosen:
+
+| Source | Why |
+| --- | --- |
+| eBay Browse API | Fallback. Live access needs approval and contracts, its licence may not allow price history, and a listing disappears when that seller's offer ends |
+| SerpApi (Google Shopping) | Half of its searches returned mostly unrelated products, and daily checks need a $25 a month plan |
+| Keepa | Reported at about €49 a month plus VAT, which is over budget |
+| Amazon Creators API | Needs 10 qualifying sales in the last 30 days |
+| Retailer pages | One shop each, and only where the site's terms allow it |
 
 Amazon pages are not scraped. Amazon restricts automated access, so Amazon prices come only from a licensed source.
 
@@ -138,9 +161,9 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `ProductWatch` | `OwnerId`, name, target price, checks per day, expires at, status | Blank checks means use the group defaults |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
-| `Listing` | Source, shop, external ID, next check, last checked | Unique on source, shop and external ID |
+| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked | Unique on source, shop and external ID |
 | `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing |
-| `PricePoint` | Listing, time, price, delivery, stock, condition |  |
+| `PricePoint` | Listing, time, price, delivery, stock, condition | Blank delivery or stock means unknown |
 | `Budget` | Scope, monthly limit, warning level, paused | One for the platform, one per paid source |
 | `BudgetUsage` | Scope, month, limit, spent | Updated before each paid request |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
@@ -216,8 +239,8 @@ A shared listing uses the highest frequency any of its watchers is entitled to.
 
 | Limit | Purpose | Suggested start |
 | --- | --- | --- |
-| Checks per listing | Stops one item being checked too often | eBay 4 a day; Canopy 1 a day |
-| Requests per source | Protects free or quota-based sources | eBay 4,000 a day; Canopy 100 a month |
+| Checks per listing | Stops one item being checked too often | Canopy 1 a day; Awin 1 a day |
+| Requests per source | Protects free or quota-based sources | Canopy 100 a month on the free plan; 1,000 a month (about $9) if pay as you go is turned on |
 | Money per source and in total | Caps the bill | £10 a month in total |
 
 Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. “Check now” counts towards every limit and has a cooldown.
@@ -234,6 +257,8 @@ WHERE  scope = @scope AND month = @month
 ```
 
 If either update changes no row, the transaction is rolled back and the request isn’t made.
+
+Make the paid request only after the transaction has committed. On DSQL, two reservations at once can conflict, so retry the whole transaction. In the database test, 30 requests at once never overspent.
 
 - **Budget used up:** paid checks pause until the month resets or the limit is raised. Free sources carry on.
 - **Budget can’t be read:** no paid calls are made.
@@ -365,18 +390,25 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 | Risk | Why it matters | What to do |
 | --- | --- | --- |
-| Price sources don’t cover the wanted products | Without reliable prices, nothing else is worth building | Test 10 real products against the candidate sources first |
-| EF Core adapter for DSQL fails on .NET 10 | [Issue #722](https://github.com/awslabs/aurora-dsql-orms/issues/722), opened in October 2026, reports migrations crashing; it was still open on 23 November, and the adapter still targeted .NET 8 and EF Core 9 on 14 December | Build a small test project. If EF Core 10 fails, try EF Core 9 packages on .NET 10. If that fails, use the DSQL connector with Dapper, then DynamoDB as a last resort |
-| Source terms restrict storing prices | Price history depends on it | Read the terms during the source test |
-| DSQL migrations aren’t atomic | Each schema change commits separately, so a failure can leave one half applied | Keep migrations small; the [adapter](https://github.com/awslabs/aurora-dsql-orms/blob/main/dotnet/ef-core/README.md) makes them safe to rerun |
+| Canopy may not have Amazon's permission, or may not allow stored prices | Its site and terms mention neither, and the design needs a licensed source with price history | Ask Canopy in writing before relying on it |
+| No tested source covers other UK shops | Without one, version one only compares Amazon prices and manual entries | Apply to Awin now, with eBay as the fallback |
+| DSQL needs hand-written migrations and custom setup | A mistake, or an EF Core upgrade, could break deployments | Run the migrations against DSQL before each release, and recheck the setup on every upgrade |
+| DSQL migrations aren’t atomic | Each schema change commits separately, so a failure can leave one half applied | Keep migrations small and make every statement safe to run again |
 | Scope keeps growing | Version one is already sizeable | New ideas go to the backlog unless version one can’t work without them |
 
 ### Still to decide
 
-- [ ] Which 10 products should the source test use?
-- [ ] Which shops should version one support?
+- [ ] Which shops should version one support? This depends on which ones approve us through Awin.
 - [ ] What should the first monthly API budget be? £10 is suggested.
-- [ ] What should the repository be called? Darker.Pounce is suggested.
+- [ ] What creates each month's `BudgetUsage` row? Without one, every paid check is refused.
+- [ ] How does the budget check respect the pause switch? The SQL only checks the limit.
+- [ ] How does a raised budget wait 60 seconds, when editing a limit updates the usage row at once?
+- [ ] Should undo move to milestone 4? Watches can be deleted there, and destinations in milestone 5, but undo arrives in milestone 6.
+- [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination`, `Alert` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch?
+- [ ] What happens when someone adds a listing again after deleting its watch: do the old settings or the new ones win?
+- [ ] Where are `RequestId`, currency, seller and repeated check failures stored?
+- [ ] What happens to a watch when its confirmed listing disappears?
+- [ ] Should a target price alert be sent when the delivery cost is unknown?
 
 ## Work plan
 
@@ -384,10 +416,10 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 
 ### 1. Prove the risks
 
-- [ ] Test candidate price sources with 10 real products, and record coverage, cost and terms
-- [ ] Choose the two sources for version one
-- [ ] Test the DSQL adapter on .NET 10: foreign keys, a second migration and a 90-day-low query
-- [ ] Run the same model against PostgreSQL in Docker
+- [x] Test candidate price sources with 10 real products, and record coverage, cost and terms
+- [ ] Choose the two sources for version one: Canopy and Awin chosen, waiting for Canopy's answers and Awin's approval
+- [x] Test the DSQL adapter on .NET 10: foreign keys, a second migration and a 90-day-low query
+- [x] Run the same model against PostgreSQL in Docker
 
 **Done when** most of the 10 products have a reliable price and the database choice is settled.
 
