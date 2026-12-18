@@ -2,9 +2,12 @@
 name: Build
 
 on:
+  # These files can't affect a build. Keep both lists the same as the one in find-build.sh.
   pull_request:
+    paths-ignore: ['docs/**', '.claude/**', 'spikes/**', '*.md']
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '.claude/**', 'spikes/**', '*.md']
 
 permissions:
   contents: read
