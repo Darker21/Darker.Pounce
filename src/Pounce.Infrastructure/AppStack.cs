@@ -140,9 +140,8 @@ public sealed class AppStack : Stack
         {
             BlockPublicAccess = BlockPublicAccess.BLOCK_ALL,
             EnforceSSL = true,
-            // Only holds build output, which the next deployment puts back.
-            RemovalPolicy = RemovalPolicy.DESTROY,
-            AutoDeleteObjects = true,
+            // CDK's automatic emptying adds a Lambda whose logs never expire, so empty and delete this by hand if the stack goes.
+            RemovalPolicy = RemovalPolicy.RETAIN,
         });
 
         // Sends addresses such as /budget to the app. CloudFront's error pages would do this too, but

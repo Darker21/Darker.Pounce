@@ -106,5 +106,18 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         var groups = Stacks.Find(stacks.App, "AWS::Logs::LogGroup");
         Assert.NotEmpty(groups);
         Assert.All(groups, group => Assert.Equal(14, (int)group["RetentionInDays"]!));
+        // Without its own group, a Lambda gets one that keeps logs for ever.
+        Assert.All(Stacks.Find(stacks.App, "AWS::Lambda::Function"), function => Assert.NotNull(function["LoggingConfig"]?["LogGroup"]));
+    }
+
+    [Fact]
+    public void Spending_alerts_are_sent_at_half_80_percent_and_all_of_20_dollars()
+    {
+        var budget = Assert.Single(Stacks.Find(stacks.Data, "AWS::Budgets::Budget"));
+        Assert.Equal(20, (int)budget["Budget"]!["BudgetLimit"]!["Amount"]!);
+        Assert.Equal("USD", (string?)budget["Budget"]!["BudgetLimit"]!["Unit"]);
+        var alerts = budget["NotificationsWithSubscribers"]!.AsArray();
+        Assert.Equal([50, 80, 100], alerts.Select(a => (int)a!["Notification"]!["Threshold"]!));
+        Assert.All(alerts, alert => Assert.Equal("EMAIL", (string?)alert!["Subscribers"]![0]!["SubscriptionType"]));
     }
 }

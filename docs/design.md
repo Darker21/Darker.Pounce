@@ -347,7 +347,7 @@ There are three roles, held as Cognito groups and enforced in the API. Hiding a 
 - Role changes take effect when the login token refreshes, which can take up to an hour by default.
 - Every record carries its owner’s ID, and every query filters on it.
 - The Owner can see request counts per user, but not what anyone is watching.
-- An AWS budget alert and short log retention are set up with the first deployment.
+- An AWS budget alert and 14-day log retention are set up with the first deployment. The alert covers the whole AWS account: emails go out at 50%, 80% and 100% of $20 a month. It warns but doesn't stop spending, and it's separate from Pounce's own budget for price requests.
 
 ## Undo
 
@@ -452,7 +452,7 @@ Six milestones take version one from proving the risks to a usable app. Each tas
 - [x] Create the repository and .NET 10 solution: web, API, price checker, shared code and tests
 - [x] Write the CDK stack: S3, CloudFront, Lambdas, EventBridge, DSQL and Cognito
 - [ ] Set up separate build and deploy pipelines
-- [ ] Add the AWS budget alert and log retention
+- [x] Add the AWS budget alert and log retention
 - [ ] Set up login with three roles, closed sign-up and the first Owner
 - [x] Add tracing to the API, price checker and AWS stack
 
