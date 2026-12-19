@@ -103,6 +103,10 @@
     [Parameter]
     public ProductDraft? Product { get; set; }
 
+    /// <summary>The rest of the list, so a match can't be in it twice.</summary>
+    [Parameter]
+    public IReadOnlyList<ProductDraft> Others { get; set; } = [];
+
     protected override void OnInitialized()
     {
         if (Product is null) return;
@@ -161,7 +165,10 @@
     {
         var name = _name.Trim();
         var target = Math.Round(_target ?? 0, 2, MidpointRounding.AwayFromZero);
-        _matchProblem = _chosen.Count == 0 ? "Search, then tick at least one match" : null;
+        var repeated = Others.FirstOrDefault(other => other.Matches.Any(IsChosen));
+        _matchProblem = _chosen.Count == 0 ? "Search, then tick at least one match"
+            : repeated is not null ? $"“{repeated.Name}” in your list has the same match. Tick a different one"
+            : null;
         _nameProblem = name.Length == 0 ? "Enter a name" : null;
         _targetProblem = target <= 0 ? "Enter a price above £0" : null;
         if ((_matchProblem ?? _nameProblem ?? _targetProblem) is not null) return;

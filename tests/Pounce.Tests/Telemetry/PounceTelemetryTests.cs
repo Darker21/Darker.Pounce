@@ -29,6 +29,8 @@ public class PounceTelemetryTests
             await client.GetAsync($"{address}webhooks/PATH-SECRET?api_key=QUERY-SECRET", TestContext.Current.CancellationToken);
         await answer;
         provider.ForceFlush();
+        // Other tests' calls are recorded too, so stop before reading the list.
+        await services.DisposeAsync();
 
         var call = Assert.Single(recorded, a => a.TagObjects.Any(t => t.Key == "url.full" && $"{t.Value}/" == address));
         var everything = call.DisplayName + string.Join("|", call.TagObjects.Select(t => $"{t.Key}={t.Value}"));

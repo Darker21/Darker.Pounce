@@ -117,6 +117,7 @@ Pounce uses standard EF Core 10 with the AWS DSQL connector, not the AWS EF Core
 
 - Start every transaction as `REPEATABLE READ`, the only level DSQL accepts.
 - Retry the whole transaction when DSQL reports a write conflict (`40001`).
+- Turn off EF Core's savepoints, because DSQL has none and refuses to save inside a transaction otherwise.
 - Keep Pounce's tables in a `pounce` schema, because AWS only documents giving a custom user access to a schema of its own.
 - Run each schema change as its own statement that is safe to repeat, and never run two migrations at once.
 - Wait for background index builds and constraint checks to finish before a deployment carries on.
@@ -194,16 +195,17 @@ The data is relational and the volume is small: 200 listings checked four times 
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
-| `User` | Id, login provider ID, email | The app’s own ID is used everywhere else |
+| `User` | Id, login provider ID | The app’s own ID is used everywhere else. Added the first time someone saves something. Email is added with alerts |
 | `PriceSource` | Key, enabled, default and maximum checks per day, request limit, free requests, billing day, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
 | `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
-| `ProductWatch` | `OwnerId`, name, target price, checks per day, expires at, status | Blank checks means use the group defaults |
+| `ProductWatch` | `OwnerId`, name, target price, created at, expires at | Checks per day is added with shop groups (blank means use their defaults), and status with stopping a watch |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
 | `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
-| `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing |
+| `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing. Pack size is always 1 until the site asks for it |
+| `WatchRequest` | `OwnerId`, request ID, created at | Unique on `OwnerId` and request ID. Stops a request sent twice from being saved twice |
 | `PricePoint` | Listing, time, price, currency, delivery, stock, condition, seller | Blank delivery or stock means unknown |
 | `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | Added with the Budget page in milestone 6 |
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
@@ -241,7 +243,7 @@ One request adds one product or many, so there is a single path to build and tes
 - The request saves everything or nothing. A problem row is highlighted using its `ClientId`, and the table stays as it was.
 - First price checks run after saving, so a slow shop can’t fail the request.
 - The unsaved table is kept in the browser tab, separately for each person, so a refresh doesn’t lose it. Closing the tab does.
-- A batch is limited to 25 products, and a repeated `RequestId` returns the first result.
+- A batch is limited to 25 products, and a repeated `RequestId` changes nothing and reports success. The site makes a new one whenever the list changes, so an edited list is never mistaken for a saved one.
 
 ### Duplicates
 
@@ -472,7 +474,9 @@ public record ProductWatchRequest(
     IReadOnlyList<Guid>? DestinationIds);            // null = user defaults
 ```
 
-The API checks everything again, including that each listing is real and the user owns the destinations.
+So far it takes the name, target price and listings. The rest is added with the features that need it.
+
+The API checks everything again, including that each shop is open and the user owns the destinations. It can't tell if a listing is real without using a paid request, so a made-up one is found by its first check.
 
 ## Risks and open questions
 
@@ -491,7 +495,6 @@ Two risks could change the design, and both can be tested cheaply before the mai
 - [ ] Should undo move to milestone 4? Watches can be deleted there, and destinations in milestone 5, but undo arrives in milestone 6. Suggested: yes.
 - [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch? Suggested: their own.
 - [ ] What happens when someone adds a listing again after deleting its watch: do the old settings or the new ones win? Suggested: the new settings, with the old price history.
-- [ ] Where is `RequestId` stored?
 - [ ] Should a target price alert be sent when the delivery cost is unknown? Suggested: yes, saying delivery isn't included, because Canopy often can't tell us.
 
 ## Work plan
@@ -533,8 +536,8 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 - [x] Build search and match confirmation
 - [x] Build the “Add products” page, dialog and table. It isn't linked from the watch list until products can be saved
-- [ ] Add the batch endpoint, with validation and repeat protection
-- [ ] Block duplicates in the form, API and database
+- [x] Add the batch endpoint, with validation and repeat protection
+- [ ] Block duplicates in the form, API and database: done, except linking to the existing watch or resuming it
 - [ ] Apply shop group rules, with groups loaded from configuration
 - [ ] Build the watch list and detail page with price history, showing listings no longer found
 - [ ] Add expiry, renewal and “I bought it”

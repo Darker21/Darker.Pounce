@@ -10,8 +10,12 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Migrations.Internal;
 namespace Pounce.Core.Data;
 
 /// <summary>Aurora DSQL, used on AWS. It's close to PostgreSQL, and this class covers the differences.</summary>
-public sealed class DsqlContext(DbContextOptions<DsqlContext> options) : PounceContext(options)
+public sealed class DsqlContext : PounceContext
 {
+    public DsqlContext(DbContextOptions<DsqlContext> options) : base(options) =>
+        // DSQL has no SAVEPOINT, which EF Core otherwise uses to save inside a transaction.
+        Database.AutoSavepointsEnabled = false;
+
     public static DbContextOptions<DsqlContext> Options(NpgsqlConnection connection) =>
         new DbContextOptionsBuilder<DsqlContext>()
             // DSQL refuses a write that clashes with another, and expects it to be tried again.

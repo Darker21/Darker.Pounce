@@ -49,13 +49,16 @@ public class WebSetupTests : WebTest
 
         await Services.GetRequiredService<IAccountService>().GetAsync();
         await Services.GetRequiredService<IProductSearch>().SearchAsync("kettle");
+        await Services.GetRequiredService<IProductWatches>().AddAsync(Guid.NewGuid(), []);
 
-        Assert.Equal([(api + "me", "Bearer made-up-token"), (api + "products/search", "Bearer made-up-token")], _sent.Requests);
+        Assert.Equal([api + "me", api + "products/search", api + "product-watches"], _sent.Requests.Select(request => request.Address));
+        Assert.All(_sent.Requests, request => Assert.Equal("Bearer made-up-token", request.Token));
     }
 
     [Theory]
     [InlineData(nameof(IAccountService))]
     [InlineData(nameof(IProductSearch))]
+    [InlineData(nameof(IProductWatches))]
     public async Task Token_never_goes_anywhere_else(string client)
     {
         SetUp(new SiteSettings(Login));

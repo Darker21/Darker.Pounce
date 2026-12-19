@@ -42,9 +42,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     /// <summary>An access token like Cognito's. Pass changes to make a bad one.</summary>
     public static string Token(
         string[] groups, string use = "access", string? clientId = ClientId, string? audience = null, string issuer = Issuer,
-        TimeSpan? expiresIn = null, SecurityKey? key = null)
+        TimeSpan? expiresIn = null, SecurityKey? key = null, string person = "person-1")
     {
-        var claims = new List<Claim> { new("sub", "person-1"), new("token_use", use) };
+        var claims = new List<Claim> { new("sub", person), new("token_use", use) };
         claims.AddRange(groups.Select(group => new Claim("cognito:groups", group)));
         if (clientId is not null) claims.Add(new Claim("client_id", clientId));
         var expires = DateTime.UtcNow + (expiresIn ?? TimeSpan.FromMinutes(5));
