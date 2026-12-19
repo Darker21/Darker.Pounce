@@ -30,7 +30,7 @@ Version one serves one user and proves the whole loop: add products, check price
 | Price rules | Below a target price, per item and including delivery | Lowest in N days; percentage below usual price |
 | Adding products | Add several in one request; block duplicates | Duplicate a row to copy its settings |
 | Watch length | 90-day default, 180-day maximum, “I bought it” button | Expiry reminders; limit on active watches per user |
-| Shop groups | Data model and shop rules, with groups loaded from configuration | Admin screens; private groups for members |
+| Shop groups | None, because Pounce can only search Amazon so far | Groups and shop rules, once there's a second shop; admin screens; private groups for members |
 | Limits | Checks per listing, requests per source, money per source and in total | Slow down at 80%; cost estimate when adding a watch |
 | Budget page | Spend summary, edit limits, pause switch, change history | Daily spend chart and forecast |
 | Alerts | A notification tray on the site, plus email and Discord with a “Send test” button | Full notifications page; ntfy, Pushover, custom webhooks |
@@ -217,7 +217,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
-| `Alert` | `OwnerId`, type, watch, listing, price, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
+| `Alert` | `OwnerId`, type, watch, listing, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
 | `NotificationDelivery` | Alert, destination, status, attempts, sent at |  |
 | `UndoAction` | User, action, previous state, expires at, used at |  |
 
@@ -386,6 +386,11 @@ The Owner gets an alert at 80% and at 100%. Other users see only that paid check
 Users save destinations once on their profile, mark some as defaults, and can choose different ones for any watch.
 
 1. A price rule is met, and an `Alert` is saved. It won’t fire again until the price rises and drops back, or falls further.
+   - It looks at the whole product. If one shop is already below the target, another joining it isn’t news unless it’s cheaper.
+   - If the delivery cost is unknown, the alert is still sent and says delivery isn’t included, because Canopy often can’t tell us.
+   - A price that’s sold out never causes an alert.
+   - The alert is saved together with the price, so neither can exist without the other.
+   - Renewing an expired watch starts the rule again.
 2. The app picks the watch’s own destinations, or the user’s defaults if none are set.
 3. It publishes one SNS message per destination, tagged with the channel type and carrying only the delivery ID.
 4. SNS filters on the tag and starts that channel’s Lambda, which looks up the destination and sends the message.
@@ -529,7 +534,6 @@ Two risks could change the design, and both can be tested cheaply before the mai
 ### Still to decide
 
 - [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch? Suggested: their own.
-- [ ] Should a target price alert be sent when the delivery cost is unknown? Suggested: yes, saying delivery isn't included, because Canopy often can't tell us.
 
 ## Work plan
 
@@ -572,7 +576,6 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Build the “Add products” page, dialog and table
 - [x] Add the batch endpoint, with validation and repeat protection
 - [x] Block duplicates in the form, API and database, and link to the existing watch
-- [ ] Apply shop group rules, with groups loaded from configuration
 - [x] Build the watch list
 - [x] Stop a watch, with undo, and stop checking what nobody watches
 - [x] Build the detail page with price history, showing listings no longer found
@@ -583,7 +586,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 5. Alerts
 
-- [ ] Add the target-price rule and alert records
+- [x] Add the target-price rule and alert records
 - [ ] Add the notification tray
 - [ ] Alert people when a listing disappears, or only the Owner if its source looks broken
 - [ ] Publish to SNS, with retry for unsent alerts
@@ -617,6 +620,7 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 ### Backlog
 
 - [ ] Find and add a price source for shops other than Amazon
+- [ ] Apply shop group rules, with groups loaded from configuration, once there's a second shop
 - [ ] Rules for lowest in N days and percentage below usual price
 - [ ] Slow paid checks at 80%, and estimate cost when adding a watch
 - [ ] Spend chart and forecast

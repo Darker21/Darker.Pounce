@@ -29,9 +29,6 @@ public enum WatchStatus
 
 public static class ListProductWatches
 {
-    /// <summary>A day and a half, so a check that's a little late isn't a problem but a missed one is.</summary>
-    private static readonly TimeSpan PriceLasts = TimeSpan.FromDays(1.5);
-
     public static void MapListProductWatches(this IEndpointRouteBuilder app) => app.MapGet("/api/product-watches", ListAsync);
 
     private static async Task<IResult> ListAsync(
@@ -75,7 +72,7 @@ public static class ListProductWatches
     {
         var watch = listings[0].Watch;
         var priced = listings.Where(listing => listing.Prices.Count > 0).ToList();
-        var current = priced.Where(listing => now - listing.Prices[0].CheckedAt < PriceLasts).ToList();
+        var current = priced.Where(listing => now - listing.Prices[0].CheckedAt < PricePoint.Lasts).ToList();
         // An old price could be lower than any you'd find today, so it's only used when there's nothing newer.
         // shortcut: ignores stock, because no source reports it yet. Leave out what's sold out when one does.
         var compared = current.Count > 0 ? current : priced;
@@ -86,7 +83,7 @@ public static class ListProductWatches
             watch.ExpiresAt <= now ? WatchStatus.Expired
             : current.Count > 0 ? price!.Amount <= watch.TargetPrice ? WatchStatus.BelowTarget : WatchStatus.Waiting
             : listings.All(listing => listing.IsLost(now)) ? WatchStatus.NoLongerFound
-            : now - listings[0].Since >= PriceLasts ? WatchStatus.ChecksDelayed
+            : now - listings[0].Since >= PricePoint.Lasts ? WatchStatus.ChecksDelayed
             : WatchStatus.Waiting;
         return new WatchSummary(
             watch.Id, watch.Name, best?.Shop.Name ?? string.Join(", ", listings.Select(listing => listing.Shop.Name).Distinct().Order()),

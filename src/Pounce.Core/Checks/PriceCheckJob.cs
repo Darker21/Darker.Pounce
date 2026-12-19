@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Pounce.Core.Alerts;
 using Pounce.Core.Data;
 using Pounce.Core.Sources;
 using Pounce.Core.Telemetry;
@@ -103,7 +104,7 @@ public sealed class PriceCheckJob(
         {
             listing.LastFoundAt = now;
             listing.NotFoundSince = null;
-            database.PricePoints.Add(new PricePoint
+            var point = new PricePoint
             {
                 ListingId = listing.Id,
                 CheckedAt = now,
@@ -113,7 +114,12 @@ public sealed class PriceCheckJob(
                 InStock = price.InStock,
                 Condition = price.Condition,
                 Seller = price.Seller,
-            });
+            };
+            // Saved together, so a price can't be kept without its alert. Both matter more than the time running out.
+            var alerts = await TargetPriceRule.ApplyAsync(database, point, CancellationToken.None);
+            database.Add(point);
+            database.AddRange(alerts);
+            if (alerts.Count > 0) logger.LogInformation("Saved {Alerts} alerts for listing {Listing}", alerts.Count, listing.Id);
         }
 
         var between = TimeBetweenChecks(listing);
