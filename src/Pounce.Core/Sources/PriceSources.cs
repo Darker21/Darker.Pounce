@@ -5,6 +5,9 @@ namespace Pounce.Core.Sources;
 /// <summary>The only way to read a price, so nothing can skip the checks made here.</summary>
 public interface IPriceSources
 {
+    /// <summary>The keys of the sources that can be checked automatically.</summary>
+    IReadOnlyCollection<string> Readable { get; }
+
     Task<PriceResult> GetPriceAsync(string source, ListingRef listing, CancellationToken cancellationToken);
 }
 
@@ -18,7 +21,10 @@ public sealed class PriceSources : IPriceSources
         // Fails at startup if two sources share a key, because prices could then come from the wrong one.
         _sources = sources.ToDictionary(source => source.Key, StringComparer.Ordinal);
         _logger = logger;
+        Readable = [.. _sources.Values.OfType<IPriceReader>().Select(source => source.Key)];
     }
+
+    public IReadOnlyCollection<string> Readable { get; }
 
     public async Task<PriceResult> GetPriceAsync(string source, ListingRef listing, CancellationToken cancellationToken)
     {

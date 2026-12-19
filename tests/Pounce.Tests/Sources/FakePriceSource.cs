@@ -12,7 +12,8 @@ public sealed class FakePriceSource(string key, Func<ListingRef, CancellationTok
 
     public Task<PriceResult> GetPriceAsync(ListingRef listing, CancellationToken cancellationToken)
     {
-        Asked.Add(listing);
+        // Two rounds can ask at once, and a list loses entries if both add to it together.
+        lock (Asked) Asked.Add(listing);
         return answer(listing, cancellationToken);
     }
 }
