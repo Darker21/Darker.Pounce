@@ -5,11 +5,11 @@
 
 Pounce is a private web app that watches product prices across UK shops and tells you when one reaches your target. It runs on AWS for now, and is designed to move to a home lab later.
 
-> **Still being built.** You can sign in, but you can't add products yet.
+> **Still being built.** You can add products and see their best price, but you can't stop watching one or get alerts yet.
 
 ## What it looks like now
 
-People are added by invitation and sign in with an authenticator app. The watch list is ready for its first products.
+People are added by invitation and sign in with an authenticator app. You can search for products, set a target price and see them in your watch list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/live-watch-list-dark.jpg">

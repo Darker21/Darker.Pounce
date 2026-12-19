@@ -76,6 +76,9 @@ Two GitHub Actions workflows keep testing apart from anything that can change AW
 
 Deploy signs in to AWS with a short-lived login from GitHub, so there's no AWS key to store. An administrator creates its role once from `deploy/github-role.yaml`.
 
+- The Lambdas are compiled for ARM before they're deployed. Otherwise .NET compiles them as they run, which took most of the API's first 8 seconds.
+- The API has 1,024MB of memory, because more memory also means more processing power. Its first answer takes about half as long, so the cost is about the same. The others run in the background, so they have 512MB.
+
 When the setup code, its migrations or its settings change, the deployment runs a small setup Lambda before the new app code starts. It applies new migrations, waits for DSQL to finish building indexes, and gives the app's AWS roles access as `pounce`. No other part of the app can sign in as the database's `admin`. If setup fails, the deployment stops and AWS puts the old app back, but not the old tables. Every migration must therefore also work with the version of the app before it.
 
 ### Moving to the home lab

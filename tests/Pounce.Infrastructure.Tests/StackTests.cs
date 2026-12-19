@@ -144,6 +144,14 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
+    public void Api_has_more_processing_power_than_work_nobody_waits_for()
+    {
+        int Memory(string handler) => (int)Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == handler)["MemorySize"]!;
+
+        Assert.Equal((1024, 512, 512), (Memory("Pounce.Api"), Memory("Pounce.PriceChecker"), Memory("Pounce.DatabaseSetup")));
+    }
+
+    [Fact]
     public void Pages_may_only_run_our_own_scripts()
     {
         var policy = Assert.Single(Stacks.Find(stacks.App, "AWS::CloudFront::ResponseHeadersPolicy"))
