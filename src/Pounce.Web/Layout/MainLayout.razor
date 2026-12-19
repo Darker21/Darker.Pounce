@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @inject IAccountService AccountService
+@inject NavigationManager Navigation
 
 <MudThemeProvider @ref="_themeProvider" Theme="PounceTheme.Instance" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -45,6 +46,10 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        // An old login can still look signed in while its replacement is on the way. Asking then would start
+        // another sign-in and stop this one from finishing, so wait for the page they wanted.
+        if (Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("authentication/", StringComparison.OrdinalIgnoreCase)) return;
+
         // The layout is set up again on every page, so only ask once.
         if (_asked || (await SignIn).User.Identity?.IsAuthenticated != true || _asked) return;
         _asked = true;
