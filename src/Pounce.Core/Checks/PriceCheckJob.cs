@@ -20,6 +20,10 @@ public sealed class PriceCheckJob(
     public const int MostPerRound = 200;
 
     private static readonly TimeSpan Daily = TimeSpan.FromDays(1);
+    private static readonly TimeSpan Weekly = TimeSpan.FromDays(7);
+
+    /// <summary>Three days of misses. It's half a day less, because rounds don't start at exactly the same time each day.</summary>
+    private static readonly TimeSpan MissesAllowed = TimeSpan.FromDays(2.5);
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -68,24 +72,37 @@ public sealed class PriceCheckJob(
     private async Task<bool> ClaimAsync(PounceContext database, Listing listing, CancellationToken cancellationToken)
     {
         var due = listing.NextCheckAt!.Value;
-        var next = NextCheck(due, clock.GetUtcNow());
+        var next = NextCheck(due, clock.GetUtcNow(), TimeBetweenChecks(listing));
         return await database.Listings
             .Where(l => l.Id == listing.Id && l.NextCheckAt == due)
             .ExecuteUpdateAsync(set => set.SetProperty(l => l.NextCheckAt, next), cancellationToken) == 1;
     }
 
     /// <summary>Keeps to the same time of day however late a round runs, and skips any days that were missed.</summary>
-    internal static DateTimeOffset NextCheck(DateTimeOffset due, DateTimeOffset now) =>
-        due + Daily * (Math.Floor((now - due) / Daily) + 1);
+    internal static DateTimeOffset NextCheck(DateTimeOffset due, DateTimeOffset now, TimeSpan between) =>
+        due + Daily * Math.Floor((now - due) / Daily) + between;
+
+    /// <summary>
+    /// A listing that has been missing for a while is checked less often rather than never. If it comes back, or its
+    /// source was broken, its price returns without anyone having to do anything.
+    /// </summary>
+    private TimeSpan TimeBetweenChecks(Listing listing) =>
+        clock.GetUtcNow() - listing.NotFoundSince >= MissesAllowed ? Weekly : Daily;
 
     private async Task<bool> CheckAsync(PounceContext database, Listing listing, CancellationToken cancellationToken)
     {
+        var due = listing.NextCheckAt!.Value;
+        var before = TimeBetweenChecks(listing);
         var result = await sources.GetPriceAsync(
             listing.Source, new ListingRef(new ShopRef(listing.Shop.ExternalId), listing.ExternalId), cancellationToken);
         var now = clock.GetUtcNow();
+        // Rate limits and failures say nothing about the listing, so they change nothing here.
         if (result is PriceResult.Found or PriceResult.NotFound) listing.LastCheckedAt = now;
+        if (result is PriceResult.NotFound) listing.NotFoundSince ??= now;
         if (result is PriceResult.Found price)
         {
+            listing.LastFoundAt = now;
+            listing.NotFoundSince = null;
             database.PricePoints.Add(new PricePoint
             {
                 ListingId = listing.Id,
@@ -97,6 +114,13 @@ public sealed class PriceCheckJob(
                 Condition = price.Condition,
                 Seller = price.Seller,
             });
+        }
+
+        var between = TimeBetweenChecks(listing);
+        if (between != before)
+        {
+            listing.NextCheckAt = NextCheck(due, now, between);
+            logger.LogInformation("Listing {Listing} will now be checked every {Days} days", listing.Id, between.Days);
         }
 
         try

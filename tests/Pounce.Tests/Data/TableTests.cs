@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Pounce.Core.Data;
 using Pounce.Core.Sources;
@@ -67,6 +68,23 @@ public abstract class TableTests(TestDatabase database) : IAsyncLifetime
 
         var indexes = tables.SelectMany(t => t.Indexes.Select(i => i.Name).Concat(t.UniqueConstraints.Select(u => u.Name)));
         Assert.Equal(indexes.Order(), (await NamesOfIndexesAsync(connected)).Order());
+    }
+
+    [Fact]
+    public async Task Newer_migrations_keep_the_rows_already_there()
+    {
+        await using var connected = await ConnectAsync();
+        var first = connected.Database.GetMigrations().First();
+        await connected.GetService<IMigrator>().MigrateAsync(first, Stop);
+        var (shop, listing) = (Guid.NewGuid(), Guid.NewGuid());
+        await connected.Database.ExecuteSqlAsync(
+            $"INSERT INTO pounce.shop (id, name, source, external_id, enabled) VALUES ({shop}, 'Test shop', 'test', 'shop', true)", Stop);
+        await connected.Database.ExecuteSqlAsync(
+            $"INSERT INTO pounce.listing (id, shop_id, source, external_id) VALUES ({listing}, {shop}, 'test', '1')", Stop);
+
+        await connected.Database.MigrateAsync(Stop);
+
+        Assert.Equal(listing, (await connected.Listings.SingleAsync(Stop)).Id);
     }
 
     [Fact]
