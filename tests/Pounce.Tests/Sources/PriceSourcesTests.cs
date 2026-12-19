@@ -1,3 +1,7 @@
+using Amazon;
+using Amazon.Runtime;
+using Amazon.SimpleSystemsManagement;
+using Amazon.SimpleSystemsManagement.Model;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -117,6 +121,68 @@ public class PriceSourcesTests
 
         Assert.Equal(used ? ["canopy"] : [], sources.Readable);
         Assert.Equal(used ? ["canopy"] : [], sources.Searchable);
+    }
+
+    [Fact]
+    public async Task Canopy_key_is_read_from_aws_when_deployed()
+    {
+        var store = new FakeParameterStore(() => new GetParameterResponse { Parameter = new Parameter { Value = "made-up-key" } });
+
+        Assert.Equal(["canopy"], await SearchableWithAsync(store));
+
+        var asked = Assert.Single(store.Asked);
+        Assert.Equal(("/pounce/canopy-api-key", true), (asked.Name, asked.WithDecryption));
+    }
+
+    [Fact]
+    public async Task Pounce_runs_without_canopy_until_the_key_is_added() =>
+        Assert.Empty(await SearchableWithAsync(new FakeParameterStore(() => throw new ParameterNotFoundException("Not there"))));
+
+    private static async Task<IReadOnlyCollection<string>> SearchableWithAsync(FakeParameterStore store)
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection([new("Canopy:ApiKeyParameter", "/pounce/canopy-api-key")]).Build();
+        var services = new ServiceCollection().AddLogging().AddSingleton(TimeProvider.System).AddSingleton<IPounceDatabase, NoDatabase>();
+        await using var built = (await services.AddPriceSourcesAsync(settings, () => store)).BuildServiceProvider();
+        return built.GetRequiredService<IPriceSources>().Searchable;
+    }
+
+    /// <summary>It never contacts AWS.</summary>
+    private sealed class FakeParameterStore(Func<GetParameterResponse> answer)
+        : AmazonSimpleSystemsManagementClient(new AnonymousAWSCredentials(), RegionEndpoint.EUWest2)
+    {
+        public List<GetParameterRequest> Asked { get; } = [];
+
+        public override Task<GetParameterResponse> GetParameterAsync(GetParameterRequest request, CancellationToken cancellationToken = default)
+        {
+            Asked.Add(request);
+            return Task.FromResult(answer());
+        }
+    }
+
+    [Theory]
+    [InlineData(100, 0)]
+    [InlineData(null, 0.01)]
+    public async Task Search_with_a_limit_or_a_cost_is_not_made_when_the_database_cannot_be_read(int? limit, double cost)
+    {
+        var source = new FakeSearch(_ => []) { MonthlyRequests = limit, CostPerRequest = (decimal)cost };
+
+        var (found, problem) = await With(source).SearchAsync("search", new ProductQuery("kettle"), new ShopRef("shop"), Stop);
+
+        Assert.Empty(found);
+        Assert.NotNull(problem);
+        Assert.Empty(source.Asked);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("prices-only")]
+    public async Task Source_that_cannot_search_says_so(string source)
+    {
+        var (found, problem) = await With(new FakePriceSource("prices-only", Price))
+            .SearchAsync(source, new ProductQuery("kettle"), new ShopRef("shop"), Stop);
+
+        Assert.Empty(found);
+        Assert.Equal("This shop can’t be searched", problem);
     }
 
     [Fact]

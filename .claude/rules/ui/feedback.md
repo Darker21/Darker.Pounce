@@ -17,21 +17,13 @@ paths:
 - With no number, write "No change" or "Unknown". Never £0.00 or a bare dash.
 
 ## Toasts
-Every destructive action gets an Undo toast, even after a confirmation. Set `RequireInteraction = false`, or MudBlazor keeps any toast with an action open until it's clicked.
+Every destructive action gets an Undo toast, even after a confirmation. Always use the shared one, which shows for 10 seconds and stays open while the mouse or keyboard focus is on it:
 
 ```csharp
-Snackbar.Add("Watch deleted", Severity.Normal, options =>
-{
-    options.Action = "Undo";
-    options.ActionColor = Color.Inherit;
-    options.HideIcon = true;
-    options.RequireInteraction = false;
-    options.VisibleStateDuration = 10_000; // the server accepts the undo for 60 seconds
-    options.OnClick = _ => UndoDeleteAsync(watchId);
-});
+UndoToast.Show(Snackbar, this, "Watch deleted", () => UndoDeleteAsync(watchId)); // the server accepts the undo for 60 seconds
 ```
 
-The toast must also stay open while keyboard focus is inside it. MudBlazor only does this for mouse and touch. Build one shared undo toast that calls `PauseTransitions(true)` on the `Snackbar` when focus enters and `PauseTransitions(false)` when it leaves, and use it everywhere. If the server refuses an undo as too late, tell the person.
+When a button disappears because it was used, such as Delete or Undo, move keyboard focus somewhere sensible. If the server refuses an undo as too late, tell the person.
 
 Never put anything in a toast that the person needs to keep. Use `MudAlert`.
 

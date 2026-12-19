@@ -16,6 +16,10 @@ public class ManualEntryTests
     }
 
     [Fact]
+    public void Typed_prices_are_free_and_unlimited() =>
+        Assert.Equal(("manual", null, 0m), (_manual.Key, _manual.MonthlyRequests, _manual.CostPerRequest));
+
+    [Fact]
     public void Anything_left_out_is_unknown()
     {
         var (price, _) = _manual.Enter(5, seller: " ");

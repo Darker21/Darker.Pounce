@@ -91,6 +91,45 @@ public class CanopyTests
     }
 
     [Fact]
+    public void Free_plan_limit_stops_canopy_before_it_costs_anything()
+    {
+        var canopy = new Canopy(new HttpClient(), "made-up-key");
+
+        Assert.Equal("canopy", canopy.Key);
+        Assert.Equal((100, 100, 0.01m), (canopy.MonthlyRequests, canopy.FreeRequests, canopy.CostPerRequest));
+    }
+
+    [Fact]
+    public async Task Time_to_wait_is_passed_on()
+    {
+        var canopy = new FakeCanopy("{}", HttpStatusCode.TooManyRequests) { RetryAfter = TimeSpan.FromSeconds(90) };
+
+        Assert.Equal(new PriceResult.RateLimited(TimeSpan.FromSeconds(90)), await AskAsync(canopy));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""[{"price":{"value":5,"currency":"USD"},"conditionIsNew":true}]""")]
+    [InlineData("""[{"price":{"value":0,"currency":"GBP"},"conditionIsNew":true}]""")]
+    [InlineData("""[{"price":null,"conditionIsNew":true}]""")]
+    public async Task Offers_without_a_price_in_pounds_are_never_used(string offers) =>
+        Assert.IsType<PriceResult.Failed>(await AskAsync("""{"data":{"amazonProduct":{"offersPaginated":{"offers":""" + offers + "}}}}"));
+
+    [Fact]
+    public async Task Search_only_shows_prices_in_pounds()
+    {
+        var found = await SearchAsync(new FakeCanopy("""
+            {"data":{"amazonProductSearchResults":{"productResults":{"results":[
+              {"asin":"1","title":"Dollars","price":{"value":5,"currency":"USD"}},
+              {"asin":"2","title":"Nothing","price":{"value":0,"currency":"GBP"}},
+              {"asin":"3","title":""}]}}}}
+            """));
+
+        Assert.Equal([("Dollars", null), ("Nothing", null)], found.Select(match => (match.Title, match.Price)));
+    }
+
+    [Fact]
     public async Task Broken_search_is_not_mistaken_for_finding_nothing()
     {
         await Assert.ThrowsAsync<HttpRequestException>(() => SearchAsync(new FakeCanopy("{}", HttpStatusCode.InternalServerError)));
@@ -133,11 +172,14 @@ public class CanopyTests
     private sealed class FakeCanopy(string answer, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         public List<HttpRequestMessage> Requests { get; } = [];
+        public TimeSpan? RetryAfter { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
+            var response = new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
+            if (RetryAfter is { } wait) response.Headers.RetryAfter = new(wait);
+            return Task.FromResult(response);
         }
     }
 }

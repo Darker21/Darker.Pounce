@@ -1,0 +1,171 @@
+@inject IProductSearch Search
+
+<MudDialog Class="pounce-dialog">
+    <TitleContent>
+        <MudText Typo="Typo.h3" HtmlTag="h2">@Dialog.Title</MudText>
+    </TitleContent>
+    <DialogContent>
+        <form @onsubmit="SearchAsync" class="mb-4">
+            <MudTextField @bind-Value="_query" Label="Product to find" Variant="Variant.Outlined" Immediate="true" MaxLength="200" AutoFocus="true"
+                          HelperText="Include the brand, model and size" Error="_queryProblem is not null" ErrorText="@_queryProblem" Class="mb-2" />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false"
+                       StartIcon="@Icons.Material.Outlined.Search" Disabled="_searching">Search shops</MudButton>
+        </form>
+
+        <div role="status">
+            @if (_searching)
+            {
+                <MudText>Searching shops</MudText>
+            }
+            else if (_results is { } found)
+            {
+                var count = found.Sum(shop => shop.Matches.Count);
+                <MudText>@(count switch { 0 => "No matches", 1 => "1 match", _ => $"{count} matches" })</MudText>
+            }
+        </div>
+        @if (_unreachable)
+        {
+            <MudAlert Severity="Severity.Error" Class="my-4">Pounce can’t reach its server. Check your connection, then search again.</MudAlert>
+        }
+        @if (_searching)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                <MudSkeleton Height="56px" />
+            }
+        }
+        @if (_earlier.Count > 0)
+        {
+            <section class="my-4" aria-label="Already chosen">
+                <MudText Typo="Typo.h4" HtmlTag="h3">Already chosen</MudText>
+                @foreach (var match in _earlier)
+                {
+                    @Choice(match)
+                }
+            </section>
+        }
+        @foreach (var shop in _searching ? [] : _results ?? [])
+        {
+            <section class="my-4" aria-label="@shop.Shop">
+                <MudText Typo="Typo.h4" HtmlTag="h3">@shop.Shop</MudText>
+                @if (shop.Problem is not null)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mt-2">@shop.Problem.</MudAlert>
+                }
+                else if (shop.Matches.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Nothing found here. Try fewer or different words.</MudText>
+                }
+                @foreach (var match in shop.Matches)
+                {
+                    @Choice(new ChosenMatch(shop.ShopId, shop.Shop, match))
+                }
+            </section>
+        }
+        @if (_earlier.Count > 0 || _results?.Any(shop => shop.Matches.Count > 0) == true)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">Tick only exact matches. Check the size and model, because these prices may not include delivery.</MudText>
+        }
+        <div role="alert">
+            @if (_matchProblem is not null)
+            {
+                <MudText Color="Color.Error" Class="mb-4">@_matchProblem</MudText>
+            }
+        </div>
+
+        <MudTextField @bind-Value="_name" Label="Name in your watch list" Variant="Variant.Outlined" MaxLength="200"
+                      Error="_nameProblem is not null" ErrorText="@_nameProblem" Class="mb-4" />
+        <MudNumericField @bind-Value="_target" Label="Target price" Variant="Variant.Outlined" HideSpinButtons="true" Step="0.01m"
+                         Adornment="Adornment.Start" AdornmentText="£" InputMode="@(InputMode.@decimal)"
+                         HelperText="For one item, including delivery" Error="_targetProblem is not null" ErrorText="@_targetProblem" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" Color="Color.Secondary" DropShadow="false" OnClick="Dialog.Cancel">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">@(Product is null ? "Add to list" : "Save changes")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string _query = "";
+    private string _name = "";
+    private decimal? _target;
+    private List<ChosenMatch> _chosen = [];
+    /// <summary>Chosen before the latest search and not in its results. Kept on screen so nothing is chosen unseen.</summary>
+    private List<ChosenMatch> _earlier = [];
+    private IReadOnlyList<ShopResults>? _results;
+    private bool _searching, _unreachable;
+    private string? _queryProblem, _matchProblem, _nameProblem, _targetProblem;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The product to edit, or null to add one.</summary>
+    [Parameter]
+    public ProductDraft? Product { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Product is null) return;
+        _query = _name = Product.Name;
+        _target = Product.TargetPrice;
+        _chosen = [.. Product.Matches];
+        _earlier = [.. Product.Matches];
+    }
+
+    private RenderFragment Choice(ChosenMatch match) =>
+        @<div>
+            <MudCheckBox T="bool" Value="IsChosen(match)" ValueChanged="chosen => Choose(match, chosen)" Color="Color.Primary">
+                <span class="pounce-break">@match.Match.Title</span>
+            </MudCheckBox>
+            <div class="d-flex align-center gap-4 pl-12">
+                <span class="pounce-price">@Money.Show(match.Match.Price)</span>
+                @if (match.Match.Address is { } address)
+                {
+                    <MudLink Href="@address.ToString()" Target="_blank" rel="noopener noreferrer" Class="pounce-target" Underline="Underline.Always"
+                             aria-label="@($"View {match.Match.Title} at {match.Shop}, opens in a new tab")">View</MudLink>
+                }
+            </div>
+        </div>;
+
+    private bool IsChosen(ChosenMatch match) => _chosen.Any(match.IsSameListing);
+
+    private void Choose(ChosenMatch match, bool chosen)
+    {
+        _chosen.RemoveAll(match.IsSameListing);
+        if (chosen) _chosen.Add(match);
+        _matchProblem = null;
+    }
+
+    private async Task SearchAsync()
+    {
+        // Pressing Enter twice would use two of the month's searches.
+        if (_searching) return;
+        var query = _query.Trim();
+        _queryProblem = query.Length < 3 ? "Enter at least 3 characters" : null;
+        if (_queryProblem is not null) return;
+
+        _searching = true;
+        _unreachable = false;
+        var results = await Search.SearchAsync(query);
+        _searching = false;
+        _unreachable = results is null;
+        if (results is null) return;
+
+        _results = results;
+        var listed = results.SelectMany(shop => shop.Matches.Select(match => new ChosenMatch(shop.ShopId, shop.Shop, match))).ToList();
+        _earlier = [.. _chosen.Where(match => !listed.Any(match.IsSameListing))];
+        if (_name.Length == 0) _name = query;
+    }
+
+    private void Save()
+    {
+        var name = _name.Trim();
+        var target = Math.Round(_target ?? 0, 2, MidpointRounding.AwayFromZero);
+        _matchProblem = _chosen.Count == 0 ? "Search, then tick at least one match" : null;
+        _nameProblem = name.Length == 0 ? "Enter a name" : null;
+        _targetProblem = target <= 0 ? "Enter a price above £0" : null;
+        if ((_matchProblem ?? _nameProblem ?? _targetProblem) is not null) return;
+
+        Dialog.Close(new ProductDraft(Product?.ClientId ?? Guid.NewGuid(), name, target, _chosen));
+    }
+}

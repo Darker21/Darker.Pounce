@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -98,6 +100,37 @@ public class LoginTests(ApiFactory factory) : IClassFixture<ApiFactory>
             .Select(endpoint => ((RouteEndpoint)endpoint).RoutePattern.RawText);
 
         Assert.Equal(["/api/health"], open);
+    }
+
+    [Fact]
+    public void Person_is_known_by_the_id_in_their_token()
+    {
+        Assert.Equal("person-1", CurrentUser(new Claim("sub", "person-1")).LoginId);
+        // Anything saved without an ID would belong to nobody.
+        Assert.Throws<InvalidOperationException>(() => CurrentUser(new Claim("email", "me@pounce.example")).LoginId);
+        Assert.Throws<InvalidOperationException>(() => CurrentUser(new Claim("sub", "person-1")).Role);
+    }
+
+    private ICurrentUser CurrentUser(params Claim[] claims)
+    {
+        var request = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
+        factory.Services.GetRequiredService<IHttpContextAccessor>().HttpContext = request;
+        return factory.Services.CreateScope().ServiceProvider.GetRequiredService<ICurrentUser>();
+    }
+
+    [Theory]
+    [InlineData("Development", "http://localhost:5046", true)]
+    [InlineData("Development", "https://elsewhere.example", false)]
+    [InlineData("Production", "http://localhost:5046", false)]
+    public async Task Only_the_local_website_can_call_from_another_address(string environment, string from, bool allowed)
+    {
+        using var api = new ApiFactory().WithWebHostBuilder(host => host.UseEnvironment(environment));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+        request.Headers.Add("Origin", from);
+
+        var response = await api.CreateClient().SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(allowed, response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     private async Task<HttpStatusCode> StatusWith(string? token)
