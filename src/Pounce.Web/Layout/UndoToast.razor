@@ -1,0 +1,33 @@
+@* The one undo toast for the whole site. It stays open while the mouse or keyboard focus is on it. *@
+<div class="d-flex align-center gap-4" @onfocusin="() => OnFocus.InvokeAsync(true)" @onfocusout="() => OnFocus.InvokeAsync(false)">
+    <span class="pounce-break">@Message</span>
+    <MudButton Variant="Variant.Text" Color="Color.Inherit" DropShadow="false" OnClick="OnUndo">Undo</MudButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Message { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnUndo { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnFocus { get; set; }
+
+    public static void Show(ISnackbar toasts, object page, string message, Func<Task> undo)
+    {
+        Snackbar? toast = null;
+        var undone = EventCallback.Factory.Create(page, async () =>
+        {
+            if (toast is not null) toasts.Remove(toast);
+            await undo();
+        });
+        var focused = EventCallback.Factory.Create<bool>(page, inside => toast?.PauseTransitions(inside));
+        toast = toasts.Add<UndoToast>(new() { [nameof(Message)] = message, [nameof(OnUndo)] = undone, [nameof(OnFocus)] = focused }, Severity.Normal, options =>
+        {
+            options.HideIcon = true;
+            options.RequireInteraction = false;
+            options.VisibleStateDuration = 10_000;
+        });
+    }
+}

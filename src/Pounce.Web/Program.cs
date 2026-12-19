@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using MudBlazor.Services;
 using Pounce.Web;
 using Pounce.Web.Login;
+using Pounce.Web.Products;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -29,9 +30,16 @@ builder.Services.AddOidcAuthentication(options =>
     if (settings.Login.MetadataAddress is { } metadata)
         options.ProviderOptions.MetadataUrl = new Uri(site, metadata).ToString();
 });
-// The token only ever goes to our own API.
-builder.Services.AddHttpClient<IAccountService, AccountService>(client => client.BaseAddress = api)
-    .AddHttpMessageHandler(services => services.GetRequiredService<AuthorizationMessageHandler>()
+builder.Services.AddScoped<DraftStore>();
+foreach (var client in new[]
+{
+    builder.Services.AddHttpClient<IAccountService, AccountService>(http => http.BaseAddress = api),
+    builder.Services.AddHttpClient<IProductSearch, ProductSearch>(http => http.BaseAddress = api),
+})
+{
+    // The token only ever goes to our own API.
+    client.AddHttpMessageHandler(services => services.GetRequiredService<AuthorizationMessageHandler>()
         .ConfigureHandler([new Uri(api, "api/").ToString()]));
+}
 
 await builder.Build().RunAsync();

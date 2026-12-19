@@ -1,0 +1,88 @@
+@page "/add"
+@inject DraftStore Drafts
+@inject IDialogService Dialogs
+@inject ISnackbar Toasts
+
+<PageTitle>Add products - Pounce</PageTitle>
+
+<MudText Typo="Typo.h1" Class="mb-6">Add products</MudText>
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
+    @if (_products.Count == 0)
+    {
+        <MudText Class="mb-4">Find a product, then choose the price you want to pay. It’ll appear here.</MudText>
+    }
+    else
+    {
+        <MudTable Items="_products" Elevation="0" Breakpoint="Breakpoint.Sm" Class="mb-4">
+            <HeaderContent>
+                <MudTh scope="col">Product</MudTh>
+                <MudTh scope="col">Target price</MudTh>
+                <MudTh scope="col">Shops</MudTh>
+                <MudTh scope="col">Remove</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Product" Class="pounce-break">
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" DropShadow="false" aria-label="@($"Edit {context.Name}")"
+                               OnClick="() => EditAsync(context)">@context.Name</MudButton>
+                </MudTd>
+                <MudTd DataLabel="Target price" Class="pounce-price">@Money.Show(context.TargetPrice)</MudTd>
+                <MudTd DataLabel="Shops">@string.Join(", ", context.Matches.Select(match => match.Shop).Distinct())</MudTd>
+                <MudTd DataLabel="Remove">
+                    <MudTooltip Text="Remove">
+                        <MudIconButton Icon="@Icons.Material.Outlined.Delete" Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" Class="pounce-target"
+                                       aria-label="@($"Remove {context.Name}")" OnClick="() => RemoveAsync(context)" />
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    <MudButton @ref="_add" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add"
+               OnClick="() => EditAsync(null)">Add product</MudButton>
+</MudPaper>
+
+@code {
+    private List<ProductDraft> _products = [];
+    private string _person = "";
+    private MudButton _add = null!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> SignIn { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _person = (await SignIn).User.FindFirst("sub")?.Value ?? "";
+        _products = await Drafts.LoadAsync(_person);
+    }
+
+    private async Task EditAsync(ProductDraft? product)
+    {
+        var dialog = await Dialogs.ShowAsync<ProductDialog>(
+            product is null ? "Add product" : "Edit product",
+            new DialogParameters<ProductDialog> { { d => d.Product, product } },
+            // A stray click outside would lose what they typed.
+            new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = true });
+        if (await dialog.Result is not { Canceled: false, Data: ProductDraft done }) return;
+
+        var row = _products.FindIndex(p => p.ClientId == done.ClientId);
+        if (row < 0) _products.Add(done);
+        else _products[row] = done;
+        await Drafts.SaveAsync(_person, _products);
+    }
+
+    private async Task RemoveAsync(ProductDraft product)
+    {
+        var row = _products.IndexOf(product);
+        if (row < 0) return;
+        _products.RemoveAt(row);
+        await Drafts.SaveAsync(_person, _products);
+        UndoToast.Show(Toasts, this, $"{product.Name} removed", async () =>
+        {
+            _products.Insert(Math.Min(row, _products.Count), product);
+            await Drafts.SaveAsync(_person, _products);
+            await _add.FocusAsync();
+        });
+        // The button they pressed has gone, so give the keyboard somewhere to be. The same goes for Undo.
+        await _add.FocusAsync();
+    }
+}

@@ -233,14 +233,14 @@ Targets, alerts and the watch list all use the price of one item when you buy a 
 
 One request adds one product or many, so there is a single path to build and test.
 
-1. The user opens “Add product requests” and clicks “Add product”.
+1. The user opens “Add products” and clicks “Add product”.
 2. A wide dialog opens, full screen on phones. The user sets criteria and shops, searches, and confirms the matches.
 3. The product appears in a table on the main page. Clicking a row reopens the same dialog to edit it.
-4. “Add Product Watch” sends the whole table in one request.
+4. “Add to watch list” sends the whole table in one request.
 
 - The request saves everything or nothing. A problem row is highlighted using its `ClientId`, and the table stays as it was.
 - First price checks run after saving, so a slow shop can’t fail the request.
-- The unsaved table is kept in the browser, so a refresh doesn’t lose it.
+- The unsaved table is kept in the browser tab, separately for each person, so a refresh doesn’t lose it. Closing the tab does.
 - A batch is limited to 25 products, and a repeated `RequestId` returns the first result.
 
 ### Duplicates
@@ -531,8 +531,8 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 4. Adding and managing watches
 
-- [ ] Build search and match confirmation: the API's search is done
-- [ ] Build the “Add product requests” page, dialog and table
+- [x] Build search and match confirmation
+- [x] Build the “Add products” page, dialog and table. It isn't linked from the watch list until products can be saved
 - [ ] Add the batch endpoint, with validation and repeat protection
 - [ ] Block duplicates in the form, API and database
 - [ ] Apply shop group rules, with groups loaded from configuration
