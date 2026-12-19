@@ -22,8 +22,8 @@ public interface IPriceSource
 /// <summary>A source that can look for products. Some can't, such as manual entry.</summary>
 public interface IProductSearch : IPriceSource
 {
-    Task<IReadOnlyList<ListingCandidate>> SearchAsync(
-        ProductQuery query, IReadOnlyCollection<ShopRef> shops, CancellationToken cancellationToken);
+    /// <summary>Looks in one shop, using one request.</summary>
+    Task<IReadOnlyList<ListingCandidate>> SearchAsync(ProductQuery query, ShopRef shop, CancellationToken cancellationToken);
 }
 
 /// <summary>A source that can read the price of a listing someone has already confirmed.</summary>
@@ -43,4 +43,4 @@ public sealed record ProductQuery(string Name, string? Barcode = null, string? P
 
 /// <summary>A possible match. Someone must confirm it before its price is watched.</summary>
 public sealed record ListingCandidate(
-    ListingRef Listing, string Title, Uri? Address = null, string? Barcode = null, string? PartNumber = null);
+    ListingRef Listing, string Title, decimal? Price = null, Uri? Address = null, string? Barcode = null, string? PartNumber = null);

@@ -1,6 +1,9 @@
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Pounce.Api.Login;
+using Pounce.Api.Products;
+using Pounce.Core.Data;
+using Pounce.Core.Sources;
 using Pounce.Core.Telemetry;
 using Pounce.Core.Users;
 
@@ -11,6 +14,9 @@ builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
 builder.Services.AddProblemDetails();
 builder.Services.AddCors();
 builder.Services.AddPounceLogin();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddPounceDatabase(builder.Configuration);
+await builder.Services.AddPriceSourcesAsync(builder.Configuration);
 builder.Services.AddPounceTelemetry(
     tracing => tracing.AddAspNetCoreInstrumentation(),
     metrics => metrics.AddAspNetCoreInstrumentation());
@@ -29,5 +35,6 @@ app.UseAuthorization();
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapGet("/api/me", (ICurrentUser user) => Results.Ok(new { role = user.Role.ToString() }));
+app.MapProductSearch();
 
 app.Run();

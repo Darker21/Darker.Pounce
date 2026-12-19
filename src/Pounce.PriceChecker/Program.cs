@@ -1,7 +1,5 @@
 using Amazon.Lambda.Core;
 using Amazon.Lambda.RuntimeSupport;
-using Amazon.SimpleSystemsManagement;
-using Amazon.SimpleSystemsManagement.Model;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,7 +11,6 @@ using Pounce.Core.Telemetry;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 var configuration = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
-var canopyKey = await ReadCanopyKeyAsync();
 
 var setup = new ServiceCollection()
     .AddLogging(logging => logging
@@ -23,11 +20,8 @@ var setup = new ServiceCollection()
     .AddPounceTelemetry()
     .AddPounceDatabase(configuration)
     .AddSingleton(TimeProvider.System)
-    .AddSingleton<IPriceSource, ManualEntry>()
-    .AddSingleton<IPriceSources, PriceSources>()
     .AddScoped<IPriceCheckJob, PriceCheckJob>();
-// Without a key, Canopy is left out and nothing asks it for prices.
-if (canopyKey is not null) setup.AddSingleton<IPriceSource>(_ => new Canopy(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, canopyKey));
+await setup.AddPriceSourcesAsync(configuration);
 await using var services = setup.BuildServiceProvider(validateScopes: true);
 
 // There's no web host here to start tracing, so ask for it directly.
@@ -48,22 +42,6 @@ using var bootstrap = LambdaBootstrapBuilder.Create(async (Stream _, ILambdaCont
     await RunOnceAsync(timeout.Token);
 }).Build();
 await bootstrap.RunAsync();
-
-// User secrets hold the key locally, and AWS Parameter Store holds it when deployed.
-async Task<string?> ReadCanopyKeyAsync()
-{
-    if (configuration["Canopy:ApiKey"] is { Length: > 0 } local) return local;
-    if (configuration["Canopy:ApiKeyParameter"] is not { Length: > 0 } name) return null;
-    try
-    {
-        using var store = new AmazonSimpleSystemsManagementClient();
-        return (await store.GetParameterAsync(new GetParameterRequest { Name = name, WithDecryption = true })).Parameter.Value.Trim();
-    }
-    catch (ParameterNotFoundException)
-    {
-        return null;
-    }
-}
 
 async Task RunOnceAsync(CancellationToken cancellationToken)
 {

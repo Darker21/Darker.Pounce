@@ -69,6 +69,38 @@ public class CanopyTests
     }
 
     [Fact]
+    public async Task Search_lists_each_product_once_with_a_plain_link()
+    {
+        var canopy = new FakeCanopy("""
+            {"data":{"amazonProductSearchResults":{"productResults":{"results":[
+              {"asin":"B0DKFMSMYK","title":"Ryzen 7 9800X3D","price":{"value":302.26,"currency":"GBP"},"sponsored":true,"url":"https://www.amazon.co.uk/x/dp/B0DKFMSMYK/ref=abc"},
+              {"asin":"B0DKFMSMYK","title":"Ryzen 7 9800X3D","price":{"value":302.26,"currency":"GBP"}},
+              {"asin":"B0DQ86KCP2","title":"Ryzen 7 9800X3D Tray","price":null},
+              {"asin":null,"title":"Broken"}]}}}}
+            """);
+
+        var found = await SearchAsync(canopy);
+
+        var uk = new ShopRef("UK");
+        Assert.Equal(
+            [new(new(uk, "B0DKFMSMYK"), "Ryzen 7 9800X3D", 302.26m, new Uri("https://www.amazon.co.uk/dp/B0DKFMSMYK")),
+             new(new(uk, "B0DQ86KCP2"), "Ryzen 7 9800X3D Tray", null, new Uri("https://www.amazon.co.uk/dp/B0DQ86KCP2"))], found);
+        var request = Assert.Single(canopy.Requests);
+        Assert.Equal("https://rest.canopyapi.co/api/amazon/search?domain=UK&limit=20&searchTerm=9800X3D%20%26%20box", request.RequestUri!.AbsoluteUri);
+        Assert.Equal(["made-up-key"], request.Headers.GetValues("API-KEY"));
+    }
+
+    [Fact]
+    public async Task Broken_search_is_not_mistaken_for_finding_nothing()
+    {
+        await Assert.ThrowsAsync<HttpRequestException>(() => SearchAsync(new FakeCanopy("{}", HttpStatusCode.InternalServerError)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => SearchAsync(new FakeCanopy("""{"data":{"amazonProductSearchResults":null}}""")));
+    }
+
+    private static Task<IReadOnlyList<ListingCandidate>> SearchAsync(FakeCanopy canopy) => new Canopy(new HttpClient(canopy), "made-up-key")
+        .SearchAsync(new ProductQuery("9800X3D & box"), new ShopRef("UK"), TestContext.Current.CancellationToken);
+
+    [Fact]
     public async Task Key_goes_in_a_header_and_never_in_the_address()
     {
         var canopy = new FakeCanopy(Offers(Amazon));
