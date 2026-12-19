@@ -55,7 +55,7 @@ public sealed class AppStack : Stack
         _ = new Schedule(this, "PriceCheckSchedule", new ScheduleProps
         {
             Description = "Starts a round of price checks",
-            Schedule = ScheduleExpression.Rate(Duration.Minutes(15)),
+            Schedule = ScheduleExpression.Rate(Duration.Hours(1)),
             Target = new LambdaInvoke(priceChecker, new ScheduleTargetBaseProps { RetryAttempts = 0 }),
         });
 

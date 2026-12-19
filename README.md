@@ -52,7 +52,7 @@ The [work plan](docs/design.md#work-plan) lists the tasks in each one.
 
 - **Website:** Blazor WebAssembly with MudBlazor, served by CloudFront.
 - **API:** an ASP.NET Core Minimal API on .NET 10, running in AWS Lambda.
-- **Price checks:** a second Lambda, started every 15 minutes.
+- **Price checks:** a second Lambda, started every hour.
 - **Database:** Aurora DSQL, and PostgreSQL at home.
 - **Login:** Amazon Cognito, with Owner, Admin and Member roles.
 - **Infrastructure:** AWS CDK in C#, built and deployed by GitHub Actions.

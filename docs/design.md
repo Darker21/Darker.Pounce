@@ -13,7 +13,7 @@ Pounce is a private web app that watches product prices across UK shops and aler
 | Website | Blazor WebAssembly with MudBlazor |
 | API | One ASP.NET Core Minimal API on .NET 10, hosted in Lambda |
 | Tracing | OpenTelemetry, sent to X-Ray now and a self-hosted tool later |
-| Scheduler | EventBridge, every 15 minutes, starting a price-check Lambda |
+| Scheduler | EventBridge, every hour, starting a price-check Lambda |
 | Database | Aurora DSQL now, PostgreSQL at home, both through standard EF Core 10 |
 | Login | Cognito now, Authentik at home |
 | Alerts | SNS feeding one small Lambda per channel |
@@ -46,7 +46,7 @@ flowchart LR
     Browser -->|loads site| CF[CloudFront and S3]
     Browser -->|signs in| Cognito
     Browser -->|calls| API[API Lambda]
-    EB[EventBridge, every 15 minutes] --> PC[Price-check Lambda]
+    EB[EventBridge, every hour] --> PC[Price-check Lambda]
     API --> DB[(Aurora DSQL)]
     PC --> DB
     API -->|searches, after a budget check| PS[Price sources]

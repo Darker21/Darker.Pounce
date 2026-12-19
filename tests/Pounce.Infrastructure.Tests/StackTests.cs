@@ -187,6 +187,15 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
+    public void Prices_are_checked_every_hour()
+    {
+        var schedule = Assert.Single(Stacks.Find(stacks.App, "AWS::Scheduler::Schedule"));
+        Assert.Equal("rate(1 hour)", (string?)schedule["ScheduleExpression"]);
+        // A missed round is picked up by the next one.
+        Assert.Equal(0, (int)schedule["Target"]!["RetryPolicy"]!["MaximumRetryAttempts"]!);
+    }
+
+    [Fact]
     public void App_sends_traces_to_our_own_log_group()
     {
         var functions = Stacks.Find(stacks.App, "AWS::Lambda::Function").Where(f => ((string?)f["Handler"])!.StartsWith("Pounce.")).ToList();
