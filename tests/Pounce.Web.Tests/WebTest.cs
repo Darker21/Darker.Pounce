@@ -29,6 +29,10 @@ public sealed class FakeWatches : IProductWatches
 
     public Task<IReadOnlyList<WatchSummary>?> ListAsync() => List();
 
+    public Func<Guid, Task<(WatchDetails? Watch, bool Answered)>> Show { get; set; } = _ => Task.FromResult<(WatchDetails?, bool)>((null, true));
+
+    public Task<(WatchDetails? Watch, bool Answered)> ShowAsync(Guid id) => Show(id);
+
     public Task<IReadOnlyDictionary<string, string[]>?> AddAsync(Guid requestId, IReadOnlyList<ProductDraft> products)
     {
         Sent.Add((requestId, [.. products.Select(product => product.Name)]));

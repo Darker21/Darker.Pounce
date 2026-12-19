@@ -336,6 +336,27 @@ public class WatchListTests : WebTest
         Assert.Equal($"POST https://pounce.example/api/product-watches/{id}/undo-stop", Asked);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    public async Task Missing_product_is_not_confused_with_a_failure(HttpStatusCode status, bool answered)
+    {
+        var id = Guid.NewGuid();
+
+        Assert.Equal((null, answered), await Api(Answering(status, "")).ShowAsync(id));
+        Assert.Equal($"GET https://pounce.example/api/product-watches/{id}", Asked);
+    }
+
+    [Fact]
+    public void Name_opens_the_product()
+    {
+        var kettle = Named("Kettle");
+
+        var link = OpenWithToasts(kettle).FindAll("tbody a").Single();
+
+        Assert.Equal(("Kettle", $"products/{kettle.Id}"), (link.TextContent, link.GetAttribute("href")));
+    }
+
     [Fact]
     public async Task Stopping_offline_is_never_mistaken_for_success()
     {

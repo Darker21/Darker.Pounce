@@ -271,6 +271,14 @@ Each product shows its best price, how that differs from the check before, and o
 - The change is “Unknown” if a shop has only one price, or if the delivery cost has only just become known.
 - “Refresh” shows the latest saved prices without checking shops, so it costs nothing. The list doesn’t refresh by itself, because each price changes about once a day.
 
+### The product page
+
+Choosing a product in the watch list opens its best price, status, price history and the price at each shop.
+
+- The chart has one best price for each day with a check, in UTC. A shop that misses one day keeps its price from the day before, so a missed check doesn’t look like a price change.
+- The same figures are given in a sentence and a table, because a chart alone isn’t accessible.
+- If a shop is there twice, its product ID tells them apart.
+
 ### Watch length
 
 Watches last 90 days by default and 180 at most, and both values can be changed by an admin. The API sets the expiry date.
@@ -560,7 +568,8 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [ ] Apply shop group rules, with groups loaded from configuration
 - [x] Build the watch list
 - [x] Stop a watch, with undo, and stop checking what nobody watches
-- [ ] Build the detail page with price history, showing listings no longer found
+- [x] Build the detail page with price history, showing listings no longer found
+- [ ] Store product addresses, so the detail page can link to each shop
 - [ ] Add expiry, renewal and “I bought it”
 
 **Done when** several products can be added, viewed and stopped from the site.

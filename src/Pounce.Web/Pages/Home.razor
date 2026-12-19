@@ -61,7 +61,7 @@ else
         <RowTemplate>
             <MudTd DataLabel="Product" Class="pounce-break">
                 <div>
-                    <div class="pounce-strong">@context.Name</div>
+                    <MudLink Href="@($"products/{context.Id}")" Class="pounce-target pounce-strong" Underline="Underline.Always">@context.Name</MudLink>
                     <MudText Typo="Typo.body2" Color="Color.Secondary">@context.Shop</MudText>
                 </div>
             </MudTd>
@@ -100,21 +100,7 @@ else
                 }
             </MudTd>
             <MudTd DataLabel="Status">
-                @switch (context.Status)
-                {
-                    case WatchStatus.BelowTarget:
-                        <MudChip T="string" Variant="Variant.Text" Color="Color.Success" Icon="@Icons.Material.Outlined.Check">Below target</MudChip>
-                        break;
-                    case WatchStatus.ChecksDelayed:
-                        <MudChip T="string" Variant="Variant.Text" Color="Color.Warning" Icon="@Icons.Material.Outlined.WarningAmber">Checks delayed</MudChip>
-                        break;
-                    case WatchStatus.NoLongerFound:
-                        <MudChip T="string" Variant="Variant.Text" Color="Color.Error" Icon="@Icons.Material.Outlined.Close">No longer found</MudChip>
-                        break;
-                    default:
-                        <MudChip T="string" Variant="Variant.Outlined" Color="Color.Default" Icon="@Icons.Material.Outlined.Schedule">Waiting</MudChip>
-                        break;
-                }
+                <StatusChip Status="context.Status" />
             </MudTd>
             <MudTd DataLabel="Stop watching">
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" aria-label="@($"Stop watching {context.Name}")"
