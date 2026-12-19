@@ -13,6 +13,10 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
     public DbSet<SourceUsage> SourceUsage => Set<SourceUsage>();
     public DbSet<BudgetUsage> BudgetUsage => Set<BudgetUsage>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<ProductWatch> ProductWatches => Set<ProductWatch>();
+    public DbSet<WatchListing> WatchListings => Set<WatchListing>();
+    public DbSet<WatchRequest> WatchRequests => Set<WatchRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,6 +43,25 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
             point.Property(p => p.Delivery).HasPrecision(12, 2);
             // A word rather than a number, so reordering the list in code can't change what old rows mean.
             point.Property(p => p.Condition).HasConversion<string>();
+        });
+
+        modelBuilder.Entity<User>().HasIndex(user => user.LoginId).IsUnique();
+        modelBuilder.Entity<ProductWatch>(watch =>
+        {
+            watch.HasOne<User>().WithMany().HasForeignKey(w => w.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            watch.Property(w => w.TargetPrice).HasPrecision(12, 2);
+        });
+        modelBuilder.Entity<WatchListing>(listing =>
+        {
+            listing.HasKey(l => new { l.OwnerId, l.ListingId });
+            listing.HasOne<User>().WithMany().HasForeignKey(l => l.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            listing.HasOne<Listing>().WithMany().HasForeignKey(l => l.ListingId).OnDelete(DeleteBehavior.Restrict);
+            listing.HasOne<ProductWatch>().WithMany().HasForeignKey(l => l.WatchId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<WatchRequest>(request =>
+        {
+            request.HasKey(r => new { r.OwnerId, r.RequestId });
+            request.HasOne<User>().WithMany().HasForeignKey(r => r.OwnerId).OnDelete(DeleteBehavior.Restrict);
         });
 
         var entities = modelBuilder.Model.GetEntityTypes().ToList();

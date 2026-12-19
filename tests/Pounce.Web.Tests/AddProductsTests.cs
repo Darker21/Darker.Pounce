@@ -16,6 +16,7 @@ public class AddProductsTests : WebTest
 {
     private const string Saved = "pounce-products-person-1";
     private static readonly Guid Shop = Guid.NewGuid();
+    private static readonly Guid SavedRequest = Guid.NewGuid();
     private static readonly Match Boxed = new("1", "Ryzen boxed", 302.26m, new Uri("https://shop.example/1"));
     private static readonly Match Tray = new("2", "Ryzen tray", null, null);
 
@@ -31,11 +32,25 @@ public class AddProductsTests : WebTest
         }
     }
 
+    private sealed class FakeWatches : IProductWatches
+    {
+        public List<(Guid RequestId, string[] Names)> Sent { get; } = [];
+        public Func<IReadOnlyList<ProductDraft>, IReadOnlyDictionary<string, string[]>?> Answer { get; set; } = _ => new Dictionary<string, string[]>();
+
+        public Task<IReadOnlyDictionary<string, string[]>?> AddAsync(Guid requestId, IReadOnlyList<ProductDraft> products)
+        {
+            Sent.Add((requestId, [.. products.Select(product => product.Name)]));
+            return Task.FromResult(Answer(products));
+        }
+    }
+
     private readonly FakeSearch _search = new();
+    private readonly FakeWatches _watches = new();
 
     public AddProductsTests()
     {
         Services.AddSingleton<IProductSearch>(_search);
+        Services.AddSingleton<IProductWatches>(_watches);
         Services.AddScoped<DraftStore>();
         AddAuthorization().SetAuthorized("me@pounce.example").SetClaims(new Claim("sub", "person-1"));
     }
@@ -43,12 +58,12 @@ public class AddProductsTests : WebTest
     private static Task<IReadOnlyList<ShopResults>?> Found(params Match[] matches) =>
         Task.FromResult<IReadOnlyList<ShopResults>?>([new(Shop, "Amazon", null, matches)]);
 
-    private static ProductDraft Draft(string name) => new(Guid.NewGuid(), name, 250, [new(Shop, "Amazon", Boxed)]);
+    private static ProductDraft Draft(string name) => new(Guid.NewGuid(), name, 250, [new(Shop, "Amazon", Boxed with { ExternalId = name })]);
 
     /// <summary>The page, with the places dialogs and toasts appear.</summary>
     private IRenderedComponent<IComponent> Open(params ProductDraft[] saved)
     {
-        JSInterop.Setup<string?>("sessionStorage.getItem", Saved).SetResult(saved.Length == 0 ? null : JsonSerializer.Serialize(saved));
+        JSInterop.Setup<string?>("sessionStorage.getItem", Saved).SetResult(saved.Length == 0 ? null : JsonSerializer.Serialize(new DraftList(SavedRequest, [.. saved])));
         return Render(builder =>
         {
             builder.OpenComponent<MudPopoverProvider>(0);
@@ -80,8 +95,8 @@ public class AddProductsTests : WebTest
     private static string[] Products(IRenderedComponent<IComponent> page) =>
         [.. page.FindAll("tbody tr td:first-child").Select(cell => cell.TextContent.Trim())];
 
-    private List<ProductDraft> LastSaved() => JsonSerializer.Deserialize<List<ProductDraft>>(
-        (string)JSInterop.Invocations["sessionStorage.setItem"].Last(call => (string?)call.Arguments[0] == Saved).Arguments[1]!)!;
+    private List<ProductDraft> LastSaved() => JsonSerializer.Deserialize<DraftList>(
+        (string)JSInterop.Invocations["sessionStorage.setItem"].Last(call => (string?)call.Arguments[0] == Saved).Arguments[1]!)!.Products;
 
     [Fact]
     public void Product_can_be_found_confirmed_and_added()
@@ -171,7 +186,7 @@ public class AddProductsTests : WebTest
     [Fact]
     public void Match_chosen_earlier_stays_in_view_after_another_search()
     {
-        var page = Open(Draft("Processor"));
+        var page = Open(new ProductDraft(Guid.NewGuid(), "Processor", 250, [new(Shop, "Amazon", Boxed)]));
         Click(page, "Edit Processor");
         Assert.Contains("Already chosen", page.Markup);
 
@@ -214,6 +229,92 @@ public class AddProductsTests : WebTest
         Click(page, "Undo");
         page.WaitForAssertion(() => Assert.Equal(["First", "Second"], Products(page)));
         Assert.Equal(["First", "Second"], LastSaved().Select(product => product.Name));
+    }
+
+    [Fact]
+    public void Whole_list_is_saved_and_then_cleared()
+    {
+        var page = Open(Draft("First"), Draft("Second"));
+
+        Click(page, "Add to watch list");
+
+        Assert.Equal(["First", "Second"], Assert.Single(_watches.Sent).Names);
+        Assert.Empty(Products(page));
+        Assert.Empty(LastSaved());
+        Assert.Contains("2 products added to your watch list", page.Markup);
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent.Trim() == "Add to watch list");
+    }
+
+    [Fact]
+    public void Problem_is_shown_on_its_row_and_nothing_is_lost()
+    {
+        _watches.Answer = sent => new Dictionary<string, string[]> { [sent[1].ClientId.ToString()] = ["You already watch this as “Old one”"] };
+        var page = Open(Draft("First"), Draft("Second"));
+
+        Click(page, "Add to watch list");
+
+        var rows = page.FindAll("tbody tr");
+        Assert.DoesNotContain("You already watch this", rows[0].TextContent);
+        Assert.Contains("You already watch this as “Old one”", rows[1].TextContent);
+        Assert.Contains("Nothing was added yet", page.Find("[role=alert]").TextContent);
+
+        Click(page, "Remove Second");
+        Assert.DoesNotContain("You already watch this", page.Markup);
+        Assert.DoesNotContain("Nothing was added yet", page.Markup);
+    }
+
+    [Fact]
+    public void Problem_with_the_whole_request_is_shown_above_the_list()
+    {
+        _watches.Answer = _ => new Dictionary<string, string[]> { ["products"] = ["Add between 1 and 25 products at a time"] };
+        var page = Open(Draft("First"));
+
+        Click(page, "Add to watch list");
+
+        Assert.Contains("Nothing was added. Add between 1 and 25 products at a time.", page.Markup);
+        Assert.Equal(["First"], Products(page));
+    }
+
+    [Fact]
+    public void Lost_answer_can_be_tried_again_safely_but_a_changed_list_is_a_new_request()
+    {
+        _watches.Answer = _ => null;
+        var page = Open(Draft("First"), Draft("Second"));
+
+        Click(page, "Add to watch list");
+        Assert.Contains("Nothing will be added twice", page.Markup);
+        Assert.Equal(["First", "Second"], Products(page));
+        Click(page, "Add to watch list");
+        Click(page, "Remove Second");
+        Click(page, "Add to watch list");
+
+        Assert.Equal([SavedRequest, SavedRequest], _watches.Sent.Take(2).Select(sent => sent.RequestId));
+        Assert.NotEqual(SavedRequest, _watches.Sent[2].RequestId);
+    }
+
+    [Fact]
+    public void Match_already_in_the_list_is_refused()
+    {
+        _search.Answer = () => Found(Boxed with { ExternalId = "First" });
+        var page = Open(Draft("First"));
+
+        Click(page, "Add product");
+        SearchFor(page, "ryzen");
+        page.Find("input[type=checkbox]").Change(true);
+        Field(page, "Target price").Change("280");
+        Click(page, "Add to list");
+
+        Assert.Contains("“First” in your list has the same match", page.Markup);
+        Assert.Equal(["First"], Products(page));
+    }
+
+    [Fact]
+    public void Full_list_cannot_grow()
+    {
+        var page = Open([.. Enumerable.Range(1, 25).Select(i => Draft($"Product {i}"))]);
+
+        Assert.True(page.FindAll("button").Single(button => button.TextContent.Trim() == "Add product").HasAttribute("disabled"));
+        Assert.Contains("That’s the most you can add at once", page.Markup);
     }
 
     [Fact]
@@ -296,6 +397,54 @@ public class AddProductsTests : WebTest
 
         Assert.Equal([true, false], focus);
     }
+
+    [Fact]
+    public async Task Products_are_sent_to_the_api()
+    {
+        var (request, product) = (Guid.NewGuid(), Draft("First"));
+        string? sent = null;
+
+        var problems = await Add(new FakeApi(async message =>
+        {
+            Assert.Equal((HttpMethod.Post, "https://pounce.example/api/product-watches"), (message.Method, message.RequestUri!.ToString()));
+            sent = await message.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }), request, product);
+
+        Assert.Empty(problems!);
+        Assert.Equal(
+            $$"""{"requestId":"{{request}}","products":[{"clientId":"{{product.ClientId}}","name":"First","targetPrice":250,"listings":[{"shopId":"{{Shop}}","externalId":"First"}]}]}""",
+            sent);
+    }
+
+    [Fact]
+    public async Task Refusal_says_what_to_fix_and_anything_unclear_gives_no_answer()
+    {
+        var refused = await Add(Answering(HttpStatusCode.BadRequest, """{"title":"One or more validation errors occurred.","errors":{"abc":["Enter a name"]}}"""));
+        Assert.Equal(["Enter a name"], Assert.Single(refused!).Value);
+
+        // Without a reason, this mustn't look like it was saved.
+        Assert.Null(await Add(Answering(HttpStatusCode.BadRequest, "{}")));
+        Assert.Null(await Add(Answering(HttpStatusCode.InternalServerError, "{}")));
+        Assert.Null(await Add(new FakeApi(_ => throw new HttpRequestException("offline"))));
+
+        static FakeApi Answering(HttpStatusCode status, string body) =>
+            new(_ => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") }));
+    }
+
+    [Fact]
+    public async Task Expired_login_while_saving_goes_back_to_sign_in()
+    {
+        var expired = new AccessTokenResult(AccessTokenResultStatus.RequiresRedirect, new AccessToken(), "authentication/login",
+            new InteractiveRequestOptions { Interaction = InteractionType.GetToken, ReturnUrl = "http://localhost/add" });
+
+        Assert.Null(await Add(new FakeApi(_ => throw new AccessTokenNotAvailableException(Navigation, expired, []))));
+
+        AssertSentTo("authentication/login", InteractionType.GetToken);
+    }
+
+    private static Task<IReadOnlyDictionary<string, string[]>?> Add(FakeApi api, Guid? request = null, params ProductDraft[] products) =>
+        new ProductWatches(new HttpClient(api) { BaseAddress = new Uri("https://pounce.example/") }).AddAsync(request ?? Guid.NewGuid(), products);
 
     private static Task<IReadOnlyList<ShopResults>?> Ask(FakeApi api) =>
         new ProductSearch(new HttpClient(api) { BaseAddress = new Uri("https://pounce.example/") }).SearchAsync("ryzen");

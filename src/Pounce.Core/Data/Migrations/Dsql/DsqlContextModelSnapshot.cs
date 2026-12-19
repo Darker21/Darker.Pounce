@@ -157,6 +157,44 @@ namespace Pounce.Core.Data.Migrations.Dsql
                     b.ToTable("price_point", "pounce");
                 });
 
+            modelBuilder.Entity("Pounce.Core.Data.ProductWatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<decimal>("TargetPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("target_price");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_watch");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_product_watch_owner_id");
+
+                    b.ToTable("product_watch", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.Shop", b =>
                 {
                     b.Property<Guid>("Id")
@@ -213,6 +251,78 @@ namespace Pounce.Core.Data.Migrations.Dsql
                     b.ToTable("source_usage", "pounce");
                 });
 
+            modelBuilder.Entity("Pounce.Core.Data.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("LoginId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("login_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_user");
+
+                    b.HasIndex("LoginId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_user_login_id");
+
+                    b.ToTable("user", "pounce");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.WatchListing", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("listing_id");
+
+                    b.Property<int>("PackSize")
+                        .HasColumnType("integer")
+                        .HasColumnName("pack_size");
+
+                    b.Property<Guid>("WatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("watch_id");
+
+                    b.HasKey("OwnerId", "ListingId")
+                        .HasName("pk_watch_listing");
+
+                    b.HasIndex("ListingId")
+                        .HasDatabaseName("ix_watch_listing_listing_id");
+
+                    b.HasIndex("WatchId")
+                        .HasDatabaseName("ix_watch_listing_watch_id");
+
+                    b.ToTable("watch_listing", "pounce");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.WatchRequest", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.HasKey("OwnerId", "RequestId")
+                        .HasName("pk_watch_request");
+
+                    b.ToTable("watch_request", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.Listing", b =>
                 {
                     b.HasOne("Pounce.Core.Data.Shop", "Shop")
@@ -233,6 +343,50 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_price_point_listing_listing_id");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.ProductWatch", b =>
+                {
+                    b.HasOne("Pounce.Core.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_watch_user_owner_id");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.WatchListing", b =>
+                {
+                    b.HasOne("Pounce.Core.Data.Listing", null)
+                        .WithMany()
+                        .HasForeignKey("ListingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_watch_listing_listing_listing_id");
+
+                    b.HasOne("Pounce.Core.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_watch_listing_user_owner_id");
+
+                    b.HasOne("Pounce.Core.Data.ProductWatch", null)
+                        .WithMany()
+                        .HasForeignKey("WatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_watch_listing_product_watch_watch_id");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.WatchRequest", b =>
+                {
+                    b.HasOne("Pounce.Core.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_watch_request_user_owner_id");
                 });
 #pragma warning restore 612, 618
         }
