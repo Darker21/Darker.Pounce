@@ -578,6 +578,7 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 - [ ] Rules for lowest in N days and percentage below usual price
 - [ ] Slow paid checks at 80%, and estimate cost when adding a watch
 - [ ] Spend chart and forecast
+- [ ] Request ledger: a row for every request with its source, time and cost, saved alongside the running count, to compare with bills
 - [ ] Admin screens for shops, groups and source limits
 - [ ] Expiry reminders and a limit on active watches per user
 - [ ] Duplicate a row when adding products
