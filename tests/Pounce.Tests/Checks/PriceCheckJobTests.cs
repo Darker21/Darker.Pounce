@@ -81,6 +81,21 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Expired_watch_is_not_checked()
+    {
+        var id = await AddAsync("expired", due: Now);
+        await using (var connected = await database.ConnectAsync(Stop))
+            await connected.ProductWatches.ExecuteUpdateAsync(set => set.SetProperty(w => w.ExpiresAt, Now), Stop);
+        var source = new FakePriceSource("test", Price);
+
+        await RunAsync(source);
+
+        Assert.Empty(source.Asked);
+        // Still due, so it's checked in the next round once it's renewed.
+        Assert.Equal(Now, (await ReadAsync(id)).Listing.NextCheckAt);
+    }
+
+    [Fact]
     public async Task Two_rounds_at_once_ask_for_each_price_once()
     {
         for (var i = 0; i < 10; i++) await AddAsync($"{i}", due: Now);

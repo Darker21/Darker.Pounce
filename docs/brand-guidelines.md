@@ -185,6 +185,7 @@ Pounce meets **WCAG 2.2 level AA** in light and dark mode. A page that doesn't i
 | --- | --- | --- |
 | Below target | `Success` | Tick |
 | Waiting | `Default`, with `Variant.Outlined` | Clock |
+| Expired | `Default`, with `Variant.Outlined` | Crossed-out calendar |
 | 1 shop to match | `Info` | Link |
 | Checks paused | `Warning` | Triangle |
 | Checks delayed, when the reason isn't known | `Warning` | Triangle |

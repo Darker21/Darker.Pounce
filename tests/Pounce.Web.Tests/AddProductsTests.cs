@@ -124,6 +124,19 @@ public class AddProductsTests : WebTest
         Assert.Contains("Ryzen tray", Assert.Single(page.FindAll(".mud-checkbox")).TextContent);
     }
 
+    [Fact]
+    public void Expired_match_links_to_where_it_can_be_renewed()
+    {
+        _search.Answer = () => Found(Boxed with { Watched = new WatchedAs(Guid.NewGuid(), "My Ryzen", Expired: true) });
+        var page = Open();
+        Click(page, "Add product");
+
+        SearchFor(page, "ryzen");
+
+        Assert.Contains("This has expired. You can renew it at", page.Markup);
+        Assert.Empty(page.FindAll(".mud-checkbox"));
+    }
+
     private const string Unfinished = "pounce-unfinished-person-1";
 
     /// <summary>Leaves the page part way through, as View does in some browsers, then opens it again.</summary>

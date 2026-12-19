@@ -40,5 +40,6 @@ app.MapAddProductWatches();
 app.MapListProductWatches();
 app.MapShowProductWatch();
 app.MapStopProductWatch();
+app.MapRenewProductWatch();
 
 app.Run();

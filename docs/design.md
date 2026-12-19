@@ -208,6 +208,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
 | `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
 | `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing. Pack size is always 1 until the site asks for it |
+| `WatchPause` | `OwnerId`, watch, paused at, resumed at | One row each time an expired watch is renewed |
 | `WatchRequest` | `OwnerId`, request ID, created at | Unique on `OwnerId` and request ID. Stops a request sent twice from being saved twice |
 | `PricePoint` | Listing, time, price, currency, delivery, stock, condition, seller | Blank delivery or stock means unknown |
 | `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | Added with the Budget page in milestone 6 |
@@ -254,7 +255,7 @@ A user can’t watch the same listing twice. The check compares source, shop and
 
 - It runs when a match is confirmed, within the unsaved table, in the API, and as a unique index in the database.
 - Search results mark what the user already watches, with a link, so they can’t be ticked. The API checks again when saving, and names the watch.
-- Both only ever mention the user’s own watches. An expired watch can be renewed once renewal is built.
+- Both only ever mention the user’s own watches. If the watch has expired, they suggest renewing it.
 - Adding a stopped product again starts a new watch. The old price history isn’t brought back, because prices from while it was stopped would show that someone else was still watching.
 - Prices are shown from the moment that user started watching, so they never hint that someone else already was. If the listing was already being checked, the first price can take up to a day.
 
@@ -268,6 +269,7 @@ Each product shows its best price, how that differs from the check before, and o
 | Waiting | It isn't, or there's no price yet |
 | Checks delayed | No shop has given a price for a day and a half. It could be a limit or a failure, because the reason isn't stored yet |
 | No longer found | Every shop has lost it |
+| Expired | It has reached its expiry date, whatever its last price was |
 
 - A price older than a day and a half is only used if no shop has a newer one, and never counts as below target.
 - The change is “Unknown” if a shop has only one price, or if the delivery cost has only just become known.
@@ -284,9 +286,11 @@ Choosing a product in the watch list opens its best price, status, price history
 
 ### Watch length
 
-Watches last 90 days by default and 180 at most, and both values can be changed by an admin. The API sets the expiry date.
+Watches last 90 days by default and 180 at most, and both values can be changed by an admin. The API sets the expiry date. Until the admin settings are built, the default is fixed, and nobody can choose a longer length.
 
-- An expired watch is paused, not deleted, and can be renewed.
+- An expired watch is paused, not deleted, and can be renewed. It stays in the watch list but isn’t checked.
+- Renewing starts the full length again from that day, so it never adds up to more than the maximum. It can be done before or after expiry.
+- The price history skips the time between expiring and renewing. Prices from then would show that someone else was still watching.
 - “I bought it” ends a watch at once, from the item page or an alert.
 - A shared listing is checked while anyone still has an active watch on it.
 - A lower maximum applies to new watches and renewals only.
@@ -573,7 +577,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Stop a watch, with undo, and stop checking what nobody watches
 - [x] Build the detail page with price history, showing listings no longer found
 - [x] Link to each shop from the detail page
-- [ ] Add expiry, renewal and “I bought it”, and offer renewal when adding an expired product again
+- [x] Add expiry, renewal and “I bought it”, and offer renewal when adding an expired product again
 
 **Done when** several products can be added, viewed and stopped from the site.
 

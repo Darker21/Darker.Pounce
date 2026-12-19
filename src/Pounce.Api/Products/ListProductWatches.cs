@@ -22,6 +22,9 @@ public enum WatchStatus
     ChecksDelayed,
 
     NoLongerFound,
+
+    /// <summary>It isn't checked until it's renewed.</summary>
+    Expired,
 }
 
 public static class ListProductWatches
@@ -52,15 +55,20 @@ public static class ListProductWatches
             join listing in database.Listings on link.ListingId equals listing.Id
             select new Row(
                 watch, listing.Shop, listing.ExternalId, link.PackSize, listing.NotFoundSince,
-                // Earlier prices would show that someone else was already watching it.
-                database.PricePoints.Where(p => p.ListingId == listing.Id && p.CheckedAt >= watch.CreatedAt)
+                database.WatchPauses.Where(p => p.OwnerId == watch.OwnerId && p.WatchId == watch.Id).Max(p => (DateTimeOffset?)p.ResumedAt) ?? watch.CreatedAt,
+                // Prices from before they started, after it expired or between expiring and renewing would show that someone else was watching.
+                database.PricePoints.Where(p => p.ListingId == listing.Id && p.CheckedAt >= watch.CreatedAt && p.CheckedAt < watch.ExpiresAt
+                    && !database.WatchPauses.Any(pause => pause.OwnerId == watch.OwnerId && pause.WatchId == watch.Id
+                        && p.CheckedAt >= pause.PausedAt && p.CheckedAt < pause.ResumedAt))
                     .OrderByDescending(p => p.CheckedAt).Take(prices).ToList()))
             .AsNoTracking();
 
+    /// <param name="Since">When they started watching, or last renewed after it expired.</param>
     /// <param name="Prices">Newest first.</param>
-    internal sealed record Row(ProductWatch Watch, Shop Shop, string ExternalId, int PackSize, DateTimeOffset? NotFoundSince, List<PricePoint> Prices)
+    internal sealed record Row(
+        ProductWatch Watch, Shop Shop, string ExternalId, int PackSize, DateTimeOffset? NotFoundSince, DateTimeOffset Since, List<PricePoint> Prices)
     {
-        public bool IsLost(DateTimeOffset now) => now - Later(NotFoundSince, Watch.CreatedAt) >= Listing.MissesAllowed;
+        public bool IsLost(DateTimeOffset now) => Watch.ExpiresAt > now && now - Later(NotFoundSince, Since) >= Listing.MissesAllowed;
     }
 
     internal static WatchSummary Summarise(List<Row> listings, DateTimeOffset now)
@@ -75,9 +83,10 @@ public static class ListProductWatches
         var price = best is null ? null : Price(best, 0);
 
         var status =
-            current.Count > 0 ? price!.Amount <= watch.TargetPrice ? WatchStatus.BelowTarget : WatchStatus.Waiting
+            watch.ExpiresAt <= now ? WatchStatus.Expired
+            : current.Count > 0 ? price!.Amount <= watch.TargetPrice ? WatchStatus.BelowTarget : WatchStatus.Waiting
             : listings.All(listing => listing.IsLost(now)) ? WatchStatus.NoLongerFound
-            : now - watch.CreatedAt >= PriceLasts ? WatchStatus.ChecksDelayed
+            : now - listings[0].Since >= PriceLasts ? WatchStatus.ChecksDelayed
             : WatchStatus.Waiting;
         return new WatchSummary(
             watch.Id, watch.Name, best?.Shop.Name ?? string.Join(", ", listings.Select(listing => listing.Shop.Name).Distinct().Order()),
@@ -96,5 +105,5 @@ public static class ListProductWatches
     }
 
     /// <summary>Counts misses from when they started watching, so it doesn't show that someone else already was.</summary>
-    private static DateTimeOffset? Later(DateTimeOffset? notFoundSince, DateTimeOffset created) => notFoundSince < created ? created : notFoundSince;
+    private static DateTimeOffset? Later(DateTimeOffset? notFoundSince, DateTimeOffset started) => notFoundSince < started ? started : notFoundSince;
 }

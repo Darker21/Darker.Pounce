@@ -19,7 +19,6 @@ public static class AddProductWatches
     public const int MostProducts = 25;
     private const int MostListings = 20;
     private const decimal HighestPrice = 100_000;
-    private static readonly TimeSpan WatchLength = TimeSpan.FromDays(90);
 
     public static void MapAddProductWatches(this IEndpointRouteBuilder app) => app.MapPost("/api/product-watches", AddAsync);
 
@@ -84,12 +83,15 @@ public static class AddProductWatches
         // Only ever this person's own watches. Saying anything about someone else's would reveal it.
         var listingIds = listings.Values.ToList();
         var watched = await database.WatchListings.Where(l => l.OwnerId == owner && listingIds.Contains(l.ListingId))
-            .Join(database.ProductWatches.Where(w => w.OwnerId == owner && w.StoppedAt == null), l => l.WatchId, w => w.Id, (l, w) => new { l.ListingId, w.Name })
-            .ToDictionaryAsync(l => l.ListingId, l => l.Name, cancellationToken);
+            .Join(database.ProductWatches.Where(w => w.OwnerId == owner && w.StoppedAt == null), l => l.WatchId, w => w.Id, (l, w) => new { l.ListingId, w.Name, w.ExpiresAt })
+            .ToDictionaryAsync(
+                l => l.ListingId,
+                l => l.ExpiresAt > now ? $"You already watch this as “{l.Name}”" : $"“{l.Name}” in your watch list is the same, but it’s expired. Renew that one instead",
+                cancellationToken);
         var repeated = products
-            .Select(p => (p.ClientId, Name: p.Listings.Select(l => watched.GetValueOrDefault(listings[l])).FirstOrDefault(name => name is not null)))
-            .Where(p => p.Name is not null)
-            .ToDictionary(p => p.ClientId.ToString(), p => new[] { $"You already watch this as “{p.Name}”" });
+            .Select(p => (p.ClientId, Problem: p.Listings.Select(l => watched.GetValueOrDefault(listings[l])).FirstOrDefault(problem => problem is not null)))
+            .Where(p => p.Problem is not null)
+            .ToDictionary(p => p.ClientId.ToString(), p => new[] { p.Problem! });
         if (repeated.Count > 0) return repeated;
 
         // Watching something again replaces the watch they stopped, because a person can only have each listing once.
@@ -98,6 +100,7 @@ public static class AddProductWatches
                 && database.WatchListings.Any(l => l.OwnerId == owner && l.WatchId == w.Id && listingIds.Contains(l.ListingId)))
             .Select(w => w.Id).ToListAsync(cancellationToken);
         await database.WatchListings.Where(l => l.OwnerId == owner && replaced.Contains(l.WatchId)).ExecuteDeleteAsync(cancellationToken);
+        await database.WatchPauses.Where(p => p.OwnerId == owner && replaced.Contains(p.WatchId)).ExecuteDeleteAsync(cancellationToken);
         await database.ProductWatches.Where(w => w.OwnerId == owner && replaced.Contains(w.Id)).ExecuteDeleteAsync(cancellationToken);
 
         foreach (var product in products)
@@ -108,7 +111,7 @@ public static class AddProductWatches
                 Name = product.Name,
                 TargetPrice = product.TargetPrice,
                 CreatedAt = now,
-                ExpiresAt = now + WatchLength,
+                ExpiresAt = now + ProductWatch.Length,
             };
             database.Add(watch);
             database.AddRange(product.Listings.Select(l => new WatchListing { OwnerId = owner, WatchId = watch.Id, ListingId = listings[l] }));

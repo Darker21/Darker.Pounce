@@ -39,7 +39,7 @@ public sealed class PriceCheckJob(
             .Where(listing => listing.NextCheckAt <= started && listing.Shop.Enabled && sources.Readable.Contains(listing.Source))
             // Checks can cost money, so don't make any that nobody is waiting for.
             .Where(listing => database.WatchListings.Any(link =>
-                link.ListingId == listing.Id && database.ProductWatches.Any(watch => watch.Id == link.WatchId && watch.StoppedAt == null)))
+                link.ListingId == listing.Id && database.ProductWatches.Any(watch => watch.Id == link.WatchId && watch.StoppedAt == null && watch.ExpiresAt > started)))
             .OrderBy(listing => listing.NextCheckAt)
             .Take(MostPerRound)
             .ToListAsync(cancellationToken);
