@@ -22,6 +22,7 @@ public sealed class DataStack : Stack
 
         Users = new UserPool(this, "Users", new UserPoolProps
         {
+            UserPoolName = "Pounce",
             // The newer sign-in pages need this plan. It's free for up to 10,000 people a month.
             FeaturePlan = FeaturePlan.ESSENTIALS,
             SelfSignUpEnabled = false,
