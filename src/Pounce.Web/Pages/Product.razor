@@ -86,12 +86,18 @@ else
                 <ul class="pounce-shops">
                     @foreach (var shop in _watch.Shops)
                     {
+                        var repeated = _watch.Shops.Count(other => other.Shop == shop.Shop) > 1;
                         <li class="d-flex justify-space-between gap-4 py-3">
                             <div>
                                 @shop.Shop
-                                @if (_watch.Shops.Count(other => other.Shop == shop.Shop) > 1)
+                                @if (repeated)
                                 {
                                     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pounce-break">@shop.Reference</MudText>
+                                }
+                                @if (shop.Address is { } address)
+                                {
+                                    <MudLink Href="@address.ToString()" Target="_blank" rel="noopener noreferrer" Class="pounce-target" Underline="Underline.Always"
+                                             aria-label="@($"View at {shop.Shop}{(repeated ? $", {shop.Reference}" : "")}, opens in a new tab")">View at @shop.Shop</MudLink>
                                 }
                             </div>
                             <div class="d-flex flex-column align-end">

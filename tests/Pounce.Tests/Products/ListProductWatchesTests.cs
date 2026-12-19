@@ -8,6 +8,7 @@ using Pounce.Core.Data;
 using Pounce.Core.Prices;
 using Pounce.Core.Sources;
 using Pounce.Tests.Data;
+using Pounce.Tests.Sources;
 
 namespace Pounce.Tests.Products;
 
@@ -192,6 +193,20 @@ public abstract class ListProductWatchesTests(ApiFactory factory, TestDatabase d
     }
 
     [Fact]
+    public async Task Each_shop_links_to_its_own_page_if_its_source_knows_it()
+    {
+        // The fake source's key is "search". Nothing is set up for the other shop.
+        var known = Add(new Shop { Name = "Known", Source = "search", ExternalId = "uk" });
+        var watch = Watch(_me, "Kettle");
+        var listing = Link(watch, known);
+        Link(watch, _scan);
+
+        var kettle = await ShowAsync(watch.Id);
+
+        Assert.Equal([("Known", $"https://shop.example/uk/{listing.ExternalId}"), ("Scan", null)], kettle!.Shops.Select(shop => (shop.Shop, shop.Address?.ToString())));
+    }
+
+    [Fact]
     public async Task One_watch_never_shows_prices_from_before_it_started()
     {
         var shared = Link(Watch(_other, "Secret plans"), _amazon);
@@ -285,7 +300,8 @@ public abstract class ListProductWatchesTests(ApiFactory factory, TestDatabase d
 
     private HttpClient Client(string person, string group)
     {
-        var client = factory.WithWebHostBuilder(host => host.ConfigureTestServices(services => services.AddSingleton<IPounceDatabase>(database))).CreateClient();
+        var client = factory.WithWebHostBuilder(host => host.ConfigureTestServices(services => services
+            .AddSingleton<IPounceDatabase>(database).AddSingleton<IPriceSource>(new FakeSearch(_ => [])))).CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.Token([group], person: person));
         return client;
     }

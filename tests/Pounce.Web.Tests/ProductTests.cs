@@ -84,6 +84,21 @@ public class ProductTests : WebTest
     }
 
     [Fact]
+    public void Each_shop_with_an_address_links_to_it_in_a_new_tab()
+    {
+        static ShopPrice Linked(string shop, string reference) => At(shop, 25, reference) with { Address = new Uri($"https://shop.example/{reference}") };
+        var page = Open(Kettle(25, [], Linked("Amazon", "B01"), Linked("Amazon", "B02"), Linked("Scan", "S1"), At("Manual", 25)));
+
+        var links = page.FindAll("li a");
+
+        Assert.Equal(["https://shop.example/B01", "https://shop.example/B02", "https://shop.example/S1"], links.Select(link => link.GetAttribute("href")));
+        Assert.Equal(
+            ["View at Amazon, B01, opens in a new tab", "View at Amazon, B02, opens in a new tab", "View at Scan, opens in a new tab"],
+            links.Select(link => link.GetAttribute("aria-label")));
+        Assert.All(links, link => Assert.Equal(("_blank", "noopener noreferrer"), (link.GetAttribute("target"), link.GetAttribute("rel"))));
+    }
+
+    [Fact]
     public void Product_they_do_not_watch_is_explained()
     {
         var page = Open(null);

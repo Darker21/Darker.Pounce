@@ -278,6 +278,7 @@ Choosing a product in the watch list opens its best price, status, price history
 - The chart has one best price for each day with a check, in UTC. A shop that misses one day keeps its price from the day before, so a missed check doesn’t look like a price change.
 - The same figures are given in a sentence and a table, because a chart alone isn’t accessible.
 - If a shop is there twice, its product ID tells them apart.
+- “View at” links to the product’s page at the shop. Its source works the address out from the shop and product ID, without a request, so nothing extra is stored. There’s no link if the source can’t.
 
 ### Watch length
 
@@ -569,7 +570,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Build the watch list
 - [x] Stop a watch, with undo, and stop checking what nobody watches
 - [x] Build the detail page with price history, showing listings no longer found
-- [ ] Store product addresses, so the detail page can link to each shop
+- [x] Link to each shop from the detail page
 - [ ] Add expiry, renewal and “I bought it”
 
 **Done when** several products can be added, viewed and stopped from the site.

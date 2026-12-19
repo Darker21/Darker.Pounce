@@ -8,6 +8,7 @@ public sealed class FakeSearch(Func<ProductQuery, IReadOnlyList<ListingCandidate
     public string Key => "search";
     public int? MonthlyRequests { get; init; }
     public decimal CostPerRequest { get; init; }
+    public Uri? AddressOf(ListingRef listing) => new($"https://shop.example/{listing.Shop.ExternalId}/{listing.ExternalId}");
     public List<(string Name, string Shop)> Asked { get; } = [];
 
     public Task<IReadOnlyList<ListingCandidate>> SearchAsync(ProductQuery query, ShopRef shop, CancellationToken cancellationToken)

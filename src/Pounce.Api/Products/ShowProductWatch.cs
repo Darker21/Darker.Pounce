@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Pounce.Core.Data;
 using Pounce.Core.Prices;
+using Pounce.Core.Sources;
 using Pounce.Core.Users;
 
 namespace Pounce.Api.Products;
@@ -13,7 +14,7 @@ public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDeliver
 
 /// <param name="Reference">The product's ID at that shop, because a shop can be there twice.</param>
 /// <param name="Price">The newest one, however old. Null if there hasn't been one since they started watching.</param>
-public sealed record ShopPrice(string Shop, string Reference, ItemPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound);
+public sealed record ShopPrice(string Shop, string Reference, ItemPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound, Uri? Address);
 
 public static class ShowProductWatch
 {
@@ -24,7 +25,7 @@ public static class ShowProductWatch
 
     /// <summary>Someone else's watch looks exactly like one that doesn't exist.</summary>
     private static async Task<IResult> ShowAsync(
-        Guid id, ICurrentUser user, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
+        Guid id, ICurrentUser user, IPriceSources sources, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
     {
         await using var database = await databases.ConnectAsync(cancellationToken);
         var listings = await ListProductWatches.Rows(database, user, MostPrices, id).ToListAsync(cancellationToken);
@@ -33,8 +34,9 @@ public static class ShowProductWatch
         var now = clock.GetUtcNow();
         var shops = listings
             .Select(listing => new ShopPrice(
-                listing.Shop, listing.ExternalId, listing.Prices is [var newest, ..] ? ItemPrice.Of(newest, listing.PackSize) : null,
-                listing.Prices.FirstOrDefault()?.CheckedAt, listing.IsLost(now)))
+                listing.Shop.Name, listing.ExternalId, listing.Prices is [var newest, ..] ? ItemPrice.Of(newest, listing.PackSize) : null,
+                listing.Prices.FirstOrDefault()?.CheckedAt, listing.IsLost(now),
+                sources.AddressOf(listing.Shop.Source, new ListingRef(new ShopRef(listing.Shop.ExternalId), listing.ExternalId))))
             .OrderBy(shop => shop.Price is null).ThenBy(shop => shop.Price?.Amount).ThenBy(shop => shop.Shop).ThenBy(shop => shop.Reference);
         return Results.Ok(new WatchDetails(ListProductWatches.Summarise(listings, now), [.. History(listings)], [.. shops]));
     }

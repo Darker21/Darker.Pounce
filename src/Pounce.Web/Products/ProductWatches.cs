@@ -20,7 +20,7 @@ public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDeliver
 
 /// <param name="Reference">The product's ID at that shop, because a shop can be there twice.</param>
 /// <param name="Price">The newest one, however old.</param>
-public sealed record ShopPrice(string Shop, string Reference, BestPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound);
+public sealed record ShopPrice(string Shop, string Reference, BestPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound, Uri? Address = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<WatchStatus>))]
 public enum WatchStatus { Waiting, BelowTarget, ChecksDelayed, NoLongerFound }

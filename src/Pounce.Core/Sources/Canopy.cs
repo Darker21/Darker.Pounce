@@ -54,10 +54,13 @@ public sealed class Canopy(HttpClient http, string apiKey) : IPriceReader, IProd
             ?? throw new InvalidDataException("Canopy left out the results");
         // An advert can repeat a product that's also in the ordinary results.
         return [.. results.Where(result => result is { Asin.Length: > 0, Title.Length: > 0 }).DistinctBy(result => result.Asin)
+            .Select(result => (Listing: new ListingRef(shop, result.Asin!), result.Title, result.Price))
             .Select(result => new ListingCandidate(
-                new ListingRef(shop, result.Asin!), result.Title!, result.Price is { Currency: "GBP", Value: > 0 } price ? price.Value : null,
-                shop.ExternalId == "UK" ? new Uri($"https://www.amazon.co.uk/dp/{Uri.EscapeDataString(result.Asin!)}") : null))];
+                result.Listing, result.Title!, result.Price is { Currency: "GBP", Value: > 0 } price ? price.Value : null, AddressOf(result.Listing)))];
     }
+
+    public Uri? AddressOf(ListingRef listing) =>
+        listing.Shop.ExternalId == "UK" ? new Uri($"https://www.amazon.co.uk/dp/{Uri.EscapeDataString(listing.ExternalId)}") : null;
 
     private async Task<HttpResponseMessage> AskAsync(string path, ShopRef shop, string query, CancellationToken cancellationToken)
     {
