@@ -41,8 +41,8 @@ These are designs, not working pages. The products and prices are examples.
 | 1. Prove the risks | Nearly done: waiting for two price sources to confirm their terms |
 | 2. Foundations | Done |
 | 3. Price checking | In progress |
-| 4. Adding and managing watches | In progress |
-| 5. Alerts | Planned |
+| 4. Adding and managing watches | Done |
+| 5. Alerts | In progress |
 | 6. Budgets and undo | Planned |
 | 7. Own domain name | Planned |
 

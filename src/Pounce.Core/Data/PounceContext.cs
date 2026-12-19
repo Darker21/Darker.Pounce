@@ -17,6 +17,7 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<ProductWatch> ProductWatches => Set<ProductWatch>();
     public DbSet<WatchListing> WatchListings => Set<WatchListing>();
     public DbSet<WatchPause> WatchPauses => Set<WatchPause>();
+    public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<WatchRequest> WatchRequests => Set<WatchRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -59,8 +60,14 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
             listing.HasOne<Listing>().WithMany().HasForeignKey(l => l.ListingId).OnDelete(DeleteBehavior.Restrict);
             listing.HasOne<ProductWatch>().WithMany().HasForeignKey(l => l.WatchId).OnDelete(DeleteBehavior.Restrict);
         });
-        // Not linked to the watch, because the app from before this table must still be able to delete one.
+        // These two aren't linked to the watch, because the app from before them must still be able to delete one.
         modelBuilder.Entity<WatchPause>().HasKey(pause => new { pause.WatchId, pause.PausedAt });
+        modelBuilder.Entity<Alert>(alert =>
+        {
+            alert.HasIndex(a => new { a.OwnerId, a.CreatedAt });
+            alert.Property(a => a.Type).HasConversion<string>();
+            alert.Property(a => a.Price).HasPrecision(12, 2);
+        });
         modelBuilder.Entity<WatchRequest>(request =>
         {
             request.HasKey(r => new { r.OwnerId, r.RequestId });

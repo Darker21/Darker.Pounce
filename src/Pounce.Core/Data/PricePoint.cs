@@ -5,6 +5,9 @@ namespace Pounce.Core.Data;
 /// <summary>What a listing cost at one moment.</summary>
 public sealed class PricePoint
 {
+    /// <summary>How long a price counts as current. A day and a half, so a check that's a little late isn't a problem but a missed one is.</summary>
+    public static readonly TimeSpan Lasts = TimeSpan.FromDays(1.5);
+
     public Guid Id { get; init; } = Guid.CreateVersion7();
     public required Guid ListingId { get; init; }
     public required DateTimeOffset CheckedAt { get; init; }
