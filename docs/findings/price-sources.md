@@ -4,6 +4,8 @@ Tested on 18 December 2026 with the code in [`spikes/price-sources`](../../spike
 
 ## Recommendation
 
+**Update, 19 December 2026:** Awin was dropped because it doesn't suit a private price tracker. Version one uses Canopy and manual entry. The rest of this page is as it was written.
+
 1. **Canopy, for Amazon UK**, once it has answered two questions in writing: how it gets Amazon's data, and whether customers may store prices. Its data was good, but nothing on its site says Amazon licenses it, and the design only allows Amazon prices from a licensed source.
 2. **Awin product feeds, for other UK shops.** This is the best lead rather than a tested choice. Apply now, and fall back to eBay if Awin or the shops say no.
 

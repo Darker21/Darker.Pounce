@@ -222,6 +222,17 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         };
 
     [Fact]
+    public void Only_the_price_checker_can_read_the_canopy_key()
+    {
+        var readers = Stacks.Find(stacks.App, "AWS::IAM::Policy").Where(policy => policy.ToJsonString().Contains("\"ssm:")).ToList();
+
+        var reader = Assert.Single(readers);
+        Assert.StartsWith("PriceChecker", (string)reader["Roles"]![0]!["Ref"]!);
+        Assert.Contains(":parameter/pounce/canopy-api-key\"", reader.ToJsonString());
+        Assert.DoesNotContain("ssm:*", reader.ToJsonString());
+    }
+
+    [Fact]
     public void Prices_are_checked_every_hour()
     {
         var schedule = Assert.Single(Stacks.Find(stacks.App, "AWS::Scheduler::Schedule"));
