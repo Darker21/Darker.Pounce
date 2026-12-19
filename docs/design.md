@@ -269,6 +269,7 @@ Each product shows its best price, how that differs from the check before, and o
 
 - A price older than a day and a half is only used if no shop has a newer one, and never counts as below target.
 - The change is “Unknown” if a shop has only one price, or if the delivery cost has only just become known.
+- “Refresh” shows the latest saved prices without checking shops, so it costs nothing. The list doesn’t refresh by itself, because each price changes about once a day.
 
 ### Watch length
 

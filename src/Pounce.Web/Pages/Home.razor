@@ -6,10 +6,14 @@
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-4 mb-6">
     <MudText Typo="Typo.h1">Watch list</MudText>
-    @if (_watches is { Count: > 0 })
-    {
-        <MudButton @ref="_add" Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
-    }
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="ml-sm-auto" role="status">@_refreshed</MudText>
+    <div class="d-flex flex-wrap align-center gap-4">
+        @if (_watches is { Count: > 0 })
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="RefreshAsync">Refresh</MudButton>
+            <MudButton @ref="_add" Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
+        }
+    </div>
 </div>
 
 <div role="alert">
@@ -125,6 +129,10 @@ else
     private bool _failed;
     private string? _problem;
     private MudButton? _add;
+    private string? _refreshed;
+    private bool _refreshing;
+    private int _changes;
+    private readonly HashSet<Guid> _stopping = [];
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -137,19 +145,50 @@ else
         if (_failed) _problem = "Pounce couldn’t load your watch list. Check your connection, then try again.";
     }
 
+    /// <summary>Shows what Pounce has saved. It doesn't check prices, so it never costs anything.</summary>
+    private async Task RefreshAsync()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        _problem = null;
+        _refreshed = "Refreshing";
+        IReadOnlyList<WatchSummary>? latest;
+        int changes;
+        do
+        {
+            changes = _changes;
+            latest = await Watches.ListAsync();
+        }
+        // Something was stopped or put back in the meantime, so this answer may be out of date.
+        while (latest is not null && changes != _changes);
+        _refreshing = false;
+        _refreshed = null;
+        if (latest is null)
+        {
+            _problem = "Pounce couldn’t refresh your watch list. Check your connection, then try again.";
+            return;
+        }
+        _watches = [.. latest];
+        _refreshed = $"Refreshed at {DateTime.Now:HH:mm}";
+        // The Refresh button goes when the list is empty.
+        if (_watches.Count == 0) await FocusAddAsync();
+    }
+
     private async Task StopAsync(WatchSummary watch)
     {
+        // Pressing Stop twice quickly should only ask once.
+        if (!_stopping.Add(watch.Id)) return;
         _problem = null;
+        var row = _watches!.FindIndex(w => w.Id == watch.Id);
         var stopped = await Watches.StopAsync(watch.Id);
-        // Pressing Stop twice quickly asks twice, but there's only one row to take away.
-        var row = _watches!.IndexOf(watch);
-        if (row < 0) return;
+        _stopping.Remove(watch.Id);
         if (!stopped)
         {
             _problem = $"Pounce couldn’t stop watching {watch.Name}. Check your connection, then try again.";
             return;
         }
-        _watches.RemoveAt(row);
+        _changes++;
+        _watches.RemoveAll(w => w.Id == watch.Id);
         UndoToast.Show(Toasts, this, $"Stopped watching {watch.Name}", () => UndoAsync(watch, row));
         await FocusAddAsync();
     }
@@ -160,7 +199,9 @@ else
         {
             case true:
                 _problem = null;
-                _watches!.Insert(Math.Min(row, _watches.Count), watch);
+                _changes++;
+                // A refresh may have put it back already.
+                if (_watches!.TrueForAll(w => w.Id != watch.Id)) _watches.Insert(Math.Clamp(row, 0, _watches.Count), watch);
                 break;
             case false:
                 _problem = $"It’s too late to undo that. Add {watch.Name} again if you still want to watch it.";
