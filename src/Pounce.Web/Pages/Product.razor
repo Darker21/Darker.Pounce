@@ -1,6 +1,8 @@
 @page "/products/{Id:guid}"
 @using MudBlazor.Charts
 @inject IProductWatches Watches
+@inject ISnackbar Toasts
+@inject NavigationManager Navigation
 
 <PageTitle>@(_watch?.Summary.Name ?? "Product") - Pounce</PageTitle>
 
@@ -11,6 +13,10 @@
     @if (_failed)
     {
         <MudAlert Severity="Severity.Error" Class="mb-4">Pounce couldn’t load this product. Check your connection, then try again.</MudAlert>
+    }
+    @if (_problem is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_problem</MudAlert>
     }
 </div>
 @if (_failed)
@@ -25,7 +31,7 @@ else if (_loading)
 }
 else if (_watch is null)
 {
-    <MudText>You aren’t watching this product. You may have stopped, or the address may be wrong.</MudText>
+    <p @ref="_message" tabindex="-1" class="mud-typography mud-typography-body1">@(_bought ? "Pounce has stopped watching this, because you bought it." : "You aren’t watching this product. You may have stopped, or the address may be wrong.")</p>
 }
 else
 {
@@ -42,6 +48,11 @@ else
             <StatusChip Status="_watch.Summary.Status" />
         </div>
         <MudText Class="mt-2">@Compared(_watch.Summary)</MudText>
+        <MudText Class="mt-2">@(Expired ? $"Pounce stopped checking this on {Expires}. Renew it to check prices again." : $"Pounce will check this until {Expires}.")</MudText>
+        <div class="d-flex flex-wrap gap-4 mt-4">
+            <MudButton @ref="_renew" Variant="@(Expired ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false" OnClick="RenewAsync">Renew</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="BoughtAsync">I bought it</MudButton>
+        </div>
     </MudPaper>
 
     <MudGrid Spacing="6">
@@ -89,7 +100,7 @@ else
                         var repeated = _watch.Shops.Count(other => other.Shop == shop.Shop) > 1;
                         <li class="d-flex justify-space-between gap-4 py-3">
                             <div>
-                                @shop.Shop
+                                <div>@shop.Shop</div>
                                 @if (repeated)
                                 {
                                     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pounce-break">@shop.Reference</MudText>
@@ -134,16 +145,32 @@ else
 
     private WatchDetails? _watch;
     private List<ChartSeries<double>> _lines = [];
-    private bool _loading, _failed;
+    private bool _loading, _failed, _bought, _busy, _focus;
+    private string? _problem;
+    private MudButton? _renew;
+    private ElementReference _message;
+
+    private bool Expired => _watch!.Summary.Status == WatchStatus.Expired;
+    private string Expires => Show(DateOnly.FromDateTime(_watch!.ExpiresAt.LocalDateTime));
 
     [Parameter]
     public Guid Id { get; set; }
 
     protected override Task OnParametersSetAsync() => LoadAsync();
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus) return;
+        _focus = false;
+        // The button they pressed has gone, so give the keyboard somewhere to be.
+        await _message.FocusAsync();
+    }
+
     private async Task LoadAsync()
     {
-        (_loading, _failed) = (true, false);
+        // Keep what's on screen while updating it, so the keyboard doesn't lose its place.
+        (_loading, _failed) = (_watch?.Summary.Id != Id, false);
+        (_bought, _problem) = (false, null);
         (_watch, var answered) = await Watches.ShowAsync(Id);
         (_loading, _failed) = (false, !answered);
         if (_watch is not { History.Count: > 1 } watch) return;
@@ -157,10 +184,60 @@ else
         ];
     }
 
+    private async Task RenewAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        var renewed = await Watches.RenewAsync(Id);
+        _busy = false;
+        if (renewed is null)
+        {
+            _problem = "Pounce couldn’t renew this. Check your connection, then try again.";
+            return;
+        }
+        await LoadAsync();
+        if (_watch is not null) Toasts.Add($"{_watch.Summary.Name} renewed until {Expires}");
+    }
+
+    private async Task BoughtAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        var (id, name) = (Id, _watch!.Summary.Name);
+        var stopped = await Watches.StopAsync(id);
+        _busy = false;
+        if (!stopped)
+        {
+            _problem = "Pounce couldn’t stop watching this. Check your connection, then try again.";
+            return;
+        }
+        (_watch, _bought, _problem) = (null, true, null);
+        UndoToast.Show(Toasts, this, $"Stopped watching {name}", () => UndoAsync(id, name));
+        _focus = true;
+    }
+
+    private async Task UndoAsync(Guid id, string name)
+    {
+        if (await Watches.UndoStopAsync(id) is not true)
+        {
+            Toasts.Add($"Pounce couldn’t undo that. Add {name} again if you still want to watch it");
+            return;
+        }
+        // They may have gone to another page, where nothing would show it's back.
+        if (!Navigation.Uri.EndsWith($"products/{id}", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo($"products/{id}");
+            return;
+        }
+        await LoadAsync();
+        StateHasChanged();
+        if (_renew is not null) await _renew.FocusAsync();
+    }
+
     private static string Compared(WatchSummary watch)
     {
         var target = $"Your target is {Money.Show(watch.TargetPrice)}.";
-        if (watch.BestPrice is not { } best) return $"{target} The first price can take up to a day.";
+        if (watch.BestPrice is not { } best) return watch.Status == WatchStatus.Expired ? target : $"{target} The first price can take up to a day.";
         var delivery = best.IncludesDelivery ? "" : ", delivery not included";
         var gap = best.Amount - watch.TargetPrice;
         return $"At {watch.Shop}{delivery}. {target} " + gap switch

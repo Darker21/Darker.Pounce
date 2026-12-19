@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Components;
+using MudBlazor;
 using Pounce.Web.Pages;
 using Pounce.Web.Products;
 
@@ -13,8 +15,10 @@ public class ProductTests : WebTest
     private static ShopPrice At(string shop, decimal? amount = null, string reference = "1", bool delivery = true, bool gone = false) =>
         new(shop, reference, amount is { } known ? new BestPrice(known, delivery) : null, amount is null ? null : Checked, gone);
 
-    private static WatchDetails Kettle(decimal? best, DayPrice[] history, params ShopPrice[] shops) => new(
-        new WatchSummary(Id, "Kettle", "Amazon", 20, best is { } amount ? new BestPrice(amount, true) : null, null, WatchStatus.Waiting), history, shops);
+    private static WatchDetails Kettle(decimal? best, DayPrice[] history, params ShopPrice[] shops) => Kettle(best, WatchStatus.Waiting, history, shops);
+
+    private static WatchDetails Kettle(decimal? best, WatchStatus status, DayPrice[] history, params ShopPrice[] shops) => new(
+        new WatchSummary(Id, "Kettle", "Amazon", 20, best is { } amount ? new BestPrice(amount, true) : null, null, status), history, shops, new DateTimeOffset(2027, 3, 19, 12, 0, 0, TimeSpan.Zero));
 
     private IRenderedComponent<Product> Open(WatchDetails? watch, bool answered = true)
     {
@@ -96,6 +100,93 @@ public class ProductTests : WebTest
             ["View at Amazon, B01, opens in a new tab", "View at Amazon, B02, opens in a new tab", "View at Scan, opens in a new tab"],
             links.Select(link => link.GetAttribute("aria-label")));
         Assert.All(links, link => Assert.Equal(("_blank", "noopener noreferrer"), (link.GetAttribute("target"), link.GetAttribute("rel"))));
+    }
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<IComponent> page, string text) => page.FindAll("button").Single(b => b.TextContent.Trim() == text);
+
+    private IRenderedComponent<IComponent> OpenWithToasts(WatchDetails watch)
+    {
+        Watches.Show = _ => Task.FromResult<(WatchDetails?, bool)>((watch, true));
+        Navigation.NavigateTo($"products/{Id}");
+        return Render(builder =>
+        {
+            builder.OpenComponent<MudSnackbarProvider>(0);
+            builder.CloseComponent();
+            builder.OpenComponent<Product>(1);
+            builder.AddAttribute(2, nameof(Product.Id), Id);
+            builder.CloseComponent();
+        });
+    }
+
+    [Fact]
+    public void Expired_product_can_be_renewed()
+    {
+        var page = OpenWithToasts(Kettle(null, WatchStatus.Expired, [], At("Amazon")));
+        Assert.Contains("Expired", page.Markup);
+        Assert.Contains("Pounce stopped checking this on 19 March 2027. Renew it to check prices again.", page.Markup);
+        Assert.DoesNotContain("up to a day", page.Markup);
+
+        Watches.Show = _ => Task.FromResult<(WatchDetails?, bool)>((Kettle(25, [], At("Amazon", 25)), true));
+        Button(page, "Renew").Click();
+
+        Assert.Equal([$"renew {Id}"], Watches.Changes);
+        Assert.Contains("Pounce will check this until 19 March 2027.", page.Markup);
+        page.WaitForAssertion(() => Assert.Contains("Kettle renewed until 19 March 2027", page.Markup));
+    }
+
+    [Fact]
+    public void Failed_changes_say_so_and_keep_the_product()
+    {
+        (Watches.CanRenew, Watches.CanStop) = (null, false);
+        var page = Open(Kettle(25, [], At("Amazon", 25)));
+
+        Button(page, "Renew").Click();
+        Assert.Contains("couldn’t renew this", page.Find("[role=alert]").TextContent);
+        Button(page, "I bought it").Click();
+        Assert.Contains("couldn’t stop watching this", page.Find("[role=alert]").TextContent);
+
+        Assert.Equal("Kettle", page.Find("h1").TextContent);
+    }
+
+    [Fact]
+    public void Buying_it_stops_the_watch_and_can_be_undone()
+    {
+        var page = OpenWithToasts(Kettle(25, [], At("Amazon", 25)));
+
+        Button(page, "I bought it").Click();
+        Assert.Contains("because you bought it", page.Markup);
+        JSInterop.VerifyFocusAsyncInvoke();
+        page.WaitForAssertion(() => Button(page, "Undo"));
+        Button(page, "Undo").Click();
+
+        Assert.Equal([$"stop {Id}", $"undo {Id}"], Watches.Changes);
+        page.WaitForAssertion(() => Assert.Equal("Kettle", page.Find("h1").TextContent));
+    }
+
+    [Fact]
+    public void Undoing_from_another_page_goes_back_to_the_product()
+    {
+        var page = OpenWithToasts(Kettle(25, [], At("Amazon", 25)));
+        Button(page, "I bought it").Click();
+        page.WaitForAssertion(() => Button(page, "Undo"));
+        Navigation.NavigateTo("");
+
+        Button(page, "Undo").Click();
+
+        page.WaitForAssertion(() => Assert.EndsWith($"products/{Id}", Navigation.Uri));
+    }
+
+    [Fact]
+    public void Undoing_too_late_says_how_to_watch_it_again()
+    {
+        Watches.CanUndo = false;
+        var page = OpenWithToasts(Kettle(25, [], At("Amazon", 25)));
+        Button(page, "I bought it").Click();
+        page.WaitForAssertion(() => Button(page, "Undo"));
+
+        Button(page, "Undo").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("Add Kettle again", page.Markup));
     }
 
     [Fact]

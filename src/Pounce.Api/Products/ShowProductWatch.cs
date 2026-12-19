@@ -7,7 +7,7 @@ using Pounce.Core.Users;
 namespace Pounce.Api.Products;
 
 /// <param name="History">The best price on each day there was one, oldest first.</param>
-public sealed record WatchDetails(WatchSummary Summary, IReadOnlyList<DayPrice> History, IReadOnlyList<ShopPrice> Shops);
+public sealed record WatchDetails(WatchSummary Summary, IReadOnlyList<DayPrice> History, IReadOnlyList<ShopPrice> Shops, DateTimeOffset ExpiresAt);
 
 /// <param name="Day">In UTC, like billing periods.</param>
 public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDelivery);
@@ -38,7 +38,7 @@ public static class ShowProductWatch
                 listing.Prices.FirstOrDefault()?.CheckedAt, listing.IsLost(now),
                 sources.AddressOf(listing.Shop.Source, new ListingRef(new ShopRef(listing.Shop.ExternalId), listing.ExternalId))))
             .OrderBy(shop => shop.Price is null).ThenBy(shop => shop.Price?.Amount).ThenBy(shop => shop.Shop).ThenBy(shop => shop.Reference);
-        return Results.Ok(new WatchDetails(ListProductWatches.Summarise(listings, now), [.. History(listings)], [.. shops]));
+        return Results.Ok(new WatchDetails(ListProductWatches.Summarise(listings, now), [.. History(listings)], [.. shops], listings[0].Watch.ExpiresAt));
     }
 
     private static IEnumerable<DayPrice> History(List<ListProductWatches.Row> listings) =>

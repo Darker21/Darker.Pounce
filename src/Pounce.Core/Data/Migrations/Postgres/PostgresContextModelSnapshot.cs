@@ -307,6 +307,30 @@ namespace Pounce.Core.Data.Migrations.Postgres
                     b.ToTable("watch_listing", "pounce");
                 });
 
+            modelBuilder.Entity("Pounce.Core.Data.WatchPause", b =>
+                {
+                    b.Property<Guid>("WatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("watch_id");
+
+                    b.Property<DateTimeOffset>("PausedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paused_at");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<DateTimeOffset>("ResumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resumed_at");
+
+                    b.HasKey("WatchId", "PausedAt")
+                        .HasName("pk_watch_pause");
+
+                    b.ToTable("watch_pause", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.WatchRequest", b =>
                 {
                     b.Property<Guid>("OwnerId")

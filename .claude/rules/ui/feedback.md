@@ -9,7 +9,7 @@ paths:
 # Status, prices, toasts and logo
 
 ## Status chips
-`Variant.Text`, default size, always with `Icon`: Below target `Success`, 1 shop to match `Info`, Checks delayed and Checks paused `Warning`, No longer found and Check failed `Error`. Use Checks delayed when the reason isn't known. Waiting is `Variant.Outlined` with `Color.Default`.
+`Variant.Text`, default size, always with `Icon`: Below target `Success`, 1 shop to match `Info`, Checks delayed and Checks paused `Warning`, No longer found and Check failed `Error`. Use Checks delayed when the reason isn't known. Waiting and Expired are `Variant.Outlined` with `Color.Default`.
 
 ## Prices
 - Format as `£1,280.00`, always two decimal places.

@@ -50,6 +50,14 @@ public sealed class FakeWatches : IProductWatches
         return Stopping?.Invoke() ?? Task.FromResult(CanStop);
     }
 
+    public bool? CanRenew { get; set; } = true;
+
+    public Task<bool?> RenewAsync(Guid id)
+    {
+        Changes.Add($"renew {id}");
+        return Task.FromResult(CanRenew);
+    }
+
     public Task<bool?> UndoStopAsync(Guid id)
     {
         Changes.Add($"undo {id}");

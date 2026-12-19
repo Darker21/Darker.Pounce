@@ -347,6 +347,18 @@ public class WatchListTests : WebTest
         Assert.Equal($"GET https://pounce.example/api/product-watches/{id}", Asked);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.InternalServerError, null)]
+    public async Task Renewing_reports_what_happened(HttpStatusCode status, bool? expected)
+    {
+        var id = Guid.NewGuid();
+
+        Assert.Equal(expected, await Api(Answering(status, "")).RenewAsync(id));
+        Assert.Equal($"POST https://pounce.example/api/product-watches/{id}/renew", Asked);
+    }
+
     [Fact]
     public void Name_opens_the_product()
     {

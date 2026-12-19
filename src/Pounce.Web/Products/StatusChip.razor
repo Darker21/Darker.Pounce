@@ -9,6 +9,9 @@
     case WatchStatus.NoLongerFound:
         <MudChip T="string" Variant="Variant.Text" Color="Color.Error" Icon="@Icons.Material.Outlined.Close">No longer found</MudChip>
         break;
+    case WatchStatus.Expired:
+        <MudChip T="string" Variant="Variant.Outlined" Color="Color.Default" Icon="@Icons.Material.Outlined.EventBusy">Expired</MudChip>
+        break;
     default:
         <MudChip T="string" Variant="Variant.Outlined" Color="Color.Default" Icon="@Icons.Material.Outlined.Schedule">Waiting</MudChip>
         break;

@@ -14,7 +14,7 @@ public sealed record WatchSummary(Guid Id, string Name, string Shop, decimal Tar
 public sealed record BestPrice(decimal Amount, bool IncludesDelivery);
 
 /// <param name="History">The best price on each day there was one, oldest first.</param>
-public sealed record WatchDetails(WatchSummary Summary, IReadOnlyList<DayPrice> History, IReadOnlyList<ShopPrice> Shops);
+public sealed record WatchDetails(WatchSummary Summary, IReadOnlyList<DayPrice> History, IReadOnlyList<ShopPrice> Shops, DateTimeOffset ExpiresAt);
 
 public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDelivery);
 
@@ -23,7 +23,7 @@ public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDeliver
 public sealed record ShopPrice(string Shop, string Reference, BestPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound, Uri? Address = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<WatchStatus>))]
-public enum WatchStatus { Waiting, BelowTarget, ChecksDelayed, NoLongerFound }
+public enum WatchStatus { Waiting, BelowTarget, ChecksDelayed, NoLongerFound, Expired }
 
 public interface IProductWatches
 {
@@ -45,6 +45,10 @@ public interface IProductWatches
 
     /// <returns>False if it's too late, or they've added the product again since. Null if there was no clear answer.</returns>
     Task<bool?> UndoStopAsync(Guid id);
+
+    /// <summary>Watches it for the full length again, starting now.</summary>
+    /// <returns>False if they've stopped watching it. Null if there was no clear answer. Trying again is safe.</returns>
+    Task<bool?> RenewAsync(Guid id);
 }
 
 public sealed class ProductWatches(HttpClient api) : IProductWatches
@@ -117,6 +121,13 @@ public sealed class ProductWatches(HttpClient api) : IProductWatches
     {
         HttpStatusCode.NoContent => true,
         HttpStatusCode.NotFound or HttpStatusCode.Conflict => false,
+        _ => null,
+    };
+
+    public async Task<bool?> RenewAsync(Guid id) => await SendAsync(HttpMethod.Post, $"api/product-watches/{id}/renew") switch
+    {
+        HttpStatusCode.NoContent => true,
+        HttpStatusCode.NotFound => false,
         _ => null,
     };
 

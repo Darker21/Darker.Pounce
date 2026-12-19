@@ -43,6 +43,6 @@ public static class StopProductWatch
     }
 
     /// <summary>Someone else's watch looks exactly like one that doesn't exist.</summary>
-    private static IQueryable<ProductWatch> Mine(PounceContext database, Guid id, ICurrentUser user) =>
+    internal static IQueryable<ProductWatch> Mine(PounceContext database, Guid id, ICurrentUser user) =>
         database.ProductWatches.Where(watch => watch.Id == id && database.Users.Any(u => u.Id == watch.OwnerId && u.LoginId == user.LoginId));
 }
