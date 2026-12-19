@@ -8,6 +8,9 @@ public interface IPriceSource
 
     /// <summary>The most requests to make in a calendar month. Null means there's no limit.</summary>
     int? MonthlyRequests { get; }
+
+    /// <summary>The most one request can cost, in pounds and to four decimal places. Zero means it's free.</summary>
+    decimal CostPerRequest { get; }
 }
 
 /// <summary>A source that can look for products. Some can't, such as manual entry.</summary>

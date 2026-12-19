@@ -168,6 +168,44 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Paid_sources_share_one_monthly_budget_and_never_pass_it()
+    {
+        var one = new FakePriceSource("one", Price) { CostPerRequest = 0.6m, MonthlyRequests = 1000 };
+        var two = new FakePriceSource("two", Price) { CostPerRequest = 0.6m };
+        var free = new FakePriceSource("free", Price);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 24).Select(i => AskAsync(i % 2 == 0 ? "one" : "two", Now)));
+        // £10 pays for 16 requests at 60p, with 40p left over.
+        Assert.Equal((16, 8), (answers.Count(a => a is PriceResult.Found), answers.Count(a => a is PriceResult.RateLimited)));
+        Assert.Equal(16, one.Asked.Count + two.Asked.Count);
+        await using (var connected = await database.ConnectAsync(Stop))
+        {
+            Assert.Equal(9.6m, (await connected.BudgetUsage.SingleAsync(Stop)).SpentGbp);
+            // Being refused for its cost mustn't use up one of the source's requests.
+            Assert.Equal(one.Asked.Count, await connected.SourceUsage.SumAsync(u => u.Requests, Stop));
+        }
+
+        Assert.IsType<PriceResult.Found>(await AskAsync("free", Now));
+        Assert.IsType<PriceResult.Found>(await AskAsync("one", new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        Task<PriceResult> AskAsync(string source, DateTimeOffset now) =>
+            Sources(database, now, one, two, free).GetPriceAsync(source, new ListingRef(new ShopRef("shop"), "1"), Stop);
+    }
+
+    [Fact]
+    public async Task Budget_can_be_spent_exactly_but_one_request_cannot_cost_more()
+    {
+        var exact = new FakePriceSource("exact", Price) { CostPerRequest = 10 };
+        var dear = new FakePriceSource("dear", Price) { CostPerRequest = 10.0001m };
+        var sources = Sources(database, Now, exact, dear);
+
+        Assert.IsType<PriceResult.RateLimited>(await sources.GetPriceAsync("dear", new ListingRef(new ShopRef("shop"), "1"), Stop));
+        Assert.IsType<PriceResult.Found>(await sources.GetPriceAsync("exact", new ListingRef(new ShopRef("shop"), "1"), Stop));
+
+        Assert.Empty(dear.Asked);
+    }
+
+    [Fact]
     public async Task Limit_too_small_to_share_allows_no_checks()
     {
         await AddAsync("1", due: Now);
@@ -216,8 +254,8 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     private static PriceCheckJob Job(IPounceDatabase database, DateTimeOffset now, IPriceSource source) =>
         new(Sources(database, now, source), database, new StoppedClock(now), NullLogger<PriceCheckJob>.Instance);
 
-    private static PriceSources Sources(IPounceDatabase database, DateTimeOffset now, IPriceSource source) =>
-        new([source], database, new StoppedClock(now), NullLogger<PriceSources>.Instance);
+    private static PriceSources Sources(IPounceDatabase database, DateTimeOffset now, params IPriceSource[] sources) =>
+        new(sources, database, new StoppedClock(now), NullLogger<PriceSources>.Instance);
 
     private Task RunAsync(IPriceSource source) => Job(database, source).RunAsync(Stop);
 

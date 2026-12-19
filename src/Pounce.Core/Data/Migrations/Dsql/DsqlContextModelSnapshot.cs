@@ -23,6 +23,27 @@ namespace Pounce.Core.Data.Migrations.Dsql
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Pounce.Core.Data.BudgetUsage", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<decimal>("SpentGbp")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("numeric(12,4)")
+                        .HasColumnName("spent_gbp");
+
+                    b.HasKey("Scope", "Month")
+                        .HasName("pk_budget_usage");
+
+                    b.ToTable("budget_usage", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.Listing", b =>
                 {
                     b.Property<Guid>("Id")

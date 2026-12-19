@@ -7,6 +7,7 @@ public sealed class ManualEntry : IPriceSource
 
     public string Key => "manual";
     public int? MonthlyRequests => null;
+    public decimal CostPerRequest => 0;
 
     /// <summary>Checks a typed price and turns it into the same result every other source gives.</summary>
     /// <param name="delivery">Null if they don't know it. Zero means free.</param>

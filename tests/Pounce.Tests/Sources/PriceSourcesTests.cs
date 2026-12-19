@@ -48,14 +48,16 @@ public class PriceSourcesTests
         Assert.Equal("Reading a price from broken failed: HttpRequestException", Assert.Single(log.Lines));
     }
 
-    [Fact]
-    public async Task Source_with_a_limit_is_not_asked_when_its_count_cannot_be_read()
+    [Theory]
+    [InlineData(100, 0)]
+    [InlineData(null, 0.01)]
+    public async Task Source_with_a_limit_or_a_cost_is_not_asked_when_the_database_cannot_be_read(int? limit, double cost)
     {
-        var limited = new FakePriceSource("limited", Price) { MonthlyRequests = 100 };
+        var source = new FakePriceSource("shop", Price) { MonthlyRequests = limit, CostPerRequest = (decimal)cost };
 
-        Assert.IsType<PriceResult.Failed>(await With(limited).GetPriceAsync("limited", Headphones, Stop));
+        Assert.IsType<PriceResult.Failed>(await With(source).GetPriceAsync("shop", Headphones, Stop));
 
-        Assert.Empty(limited.Asked);
+        Assert.Empty(source.Asked);
     }
 
     [Fact]
