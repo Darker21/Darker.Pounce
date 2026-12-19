@@ -253,7 +253,9 @@ One request adds one product or many, so there is a single path to build and tes
 A user can’t watch the same listing twice. The check compares source, shop and external ID, never the name or full link.
 
 - It runs when a match is confirmed, within the unsaved table, in the API, and as a unique index in the database.
-- The message names only the user’s own watch and links to it. If that watch is paused or expired, the user can resume it.
+- Search results mark what the user already watches, with a link, so they can’t be ticked. The API checks again when saving, and names the watch.
+- Both only ever mention the user’s own watches. An expired watch can be renewed once renewal is built.
+- Adding a stopped product again starts a new watch. The old price history isn’t brought back, because prices from while it was stopped would show that someone else was still watching.
 - Prices are shown from the moment that user started watching, so they never hint that someone else already was. If the listing was already being checked, the first price can take up to a day.
 
 ### The watch list
@@ -565,13 +567,13 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Build search and match confirmation
 - [x] Build the “Add products” page, dialog and table
 - [x] Add the batch endpoint, with validation and repeat protection
-- [ ] Block duplicates in the form, API and database: done, except linking to the existing watch or resuming it
+- [x] Block duplicates in the form, API and database, and link to the existing watch
 - [ ] Apply shop group rules, with groups loaded from configuration
 - [x] Build the watch list
 - [x] Stop a watch, with undo, and stop checking what nobody watches
 - [x] Build the detail page with price history, showing listings no longer found
 - [x] Link to each shop from the detail page
-- [ ] Add expiry, renewal and “I bought it”
+- [ ] Add expiry, renewal and “I bought it”, and offer renewal when adding an expired product again
 
 **Done when** several products can be added, viewed and stopped from the site.
 

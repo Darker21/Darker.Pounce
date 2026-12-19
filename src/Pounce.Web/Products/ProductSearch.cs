@@ -7,7 +7,10 @@ namespace Pounce.Web.Products;
 public sealed record ShopResults(Guid ShopId, string Shop, string? Problem, IReadOnlyList<Match> Matches);
 
 /// <param name="ExternalId">The product's ID within its shop.</param>
-public sealed record Match(string ExternalId, string Title, decimal? Price, Uri? Address);
+/// <param name="Watched">This person's own watch on it, if they have one.</param>
+public sealed record Match(string ExternalId, string Title, decimal? Price, Uri? Address, WatchedAs? Watched = null);
+
+public sealed record WatchedAs(Guid Id, string Name);
 
 public interface IProductSearch
 {

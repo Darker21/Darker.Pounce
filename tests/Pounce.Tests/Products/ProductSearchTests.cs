@@ -43,6 +43,41 @@ public sealed class ProductSearchTests(ApiFactory factory, PostgresTestDatabase 
         Assert.Equal([("kettle", "open")], source.Asked);
     }
 
+    [Fact]
+    public async Task Search_marks_what_they_already_watch_and_nothing_about_anyone_else()
+    {
+        User me = new() { LoginId = "person-1" }, other = new() { LoginId = "person-2" };
+        await using (var connected = await database.ConnectAsync(Stop))
+        {
+            connected.AddRange(me, other);
+            var shop = connected.Shops.Single(s => s.ExternalId == "open").Id;
+            void Watch(User owner, string name, string listing, bool stopped = false)
+            {
+                var watch = new ProductWatch
+                {
+                    OwnerId = owner.Id,
+                    Name = name,
+                    TargetPrice = 1,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+                    StoppedAt = stopped ? DateTimeOffset.UtcNow : null,
+                };
+                var found = new Listing { ShopId = shop, Source = "search", ExternalId = listing };
+                connected.AddRange(watch, found, new WatchListing { OwnerId = owner.Id, WatchId = watch.Id, ListingId = found.Id });
+            }
+            Watch(me, "My kettle", "mine");
+            Watch(me, "Old kettle", "stopped", stopped: true);
+            Watch(other, "Secret plans", "theirs");
+            await connected.SaveChangesAsync(Stop);
+        }
+        var source = new FakeSearch(_ => [.. new[] { "mine", "stopped", "theirs", "new" }.Select(id => new ListingCandidate(new(new ShopRef("open"), id), id))]);
+
+        var response = await SearchAsync(source, "kettle");
+
+        var matches = Assert.Single((await response.Content.ReadFromJsonAsync<List<ShopResults>>(Stop))!).Matches;
+        Assert.Equal([("mine", "My kettle"), ("stopped", null), ("theirs", null), ("new", null)], matches.Select(m => (m.ExternalId, m.Watched?.Name)));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("  ab  ")]

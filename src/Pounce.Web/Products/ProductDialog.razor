@@ -137,9 +137,23 @@
 
     private RenderFragment Choice(ChosenMatch match) =>
         @<div>
-            <MudCheckBox T="bool" Value="IsChosen(match)" ValueChanged="chosen => Choose(match, chosen)" Color="Color.Primary">
-                <span class="pounce-break">@match.Match.Title</span>
-            </MudCheckBox>
+            @if (match.Match.Watched is { } watched && !IsChosen(match))
+            {
+                <div class="pl-12 pt-3">
+                    <div class="pounce-break">@match.Match.Title</div>
+                    <MudText Typo="Typo.body2">
+                        You already watch this as
+                        <MudLink Href="@($"products/{watched.Id}")" Target="_blank" Class="pounce-target pounce-break" Typo="Typo.body2" Underline="Underline.Always"
+                                 aria-label="@($"{watched.Name}, opens in a new tab")">@watched.Name</MudLink>
+                    </MudText>
+                </div>
+            }
+            else
+            {
+                <MudCheckBox T="bool" Value="IsChosen(match)" ValueChanged="chosen => Choose(match, chosen)" Color="Color.Primary">
+                    <span class="pounce-break">@match.Match.Title</span>
+                </MudCheckBox>
+            }
             <div class="d-flex align-center gap-4 pl-12">
                 <span class="pounce-price">@Money.Show(match.Match.Price)</span>
                 @if (match.Match.Address is { } address)
