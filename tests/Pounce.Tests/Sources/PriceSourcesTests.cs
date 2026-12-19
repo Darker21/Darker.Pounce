@@ -85,6 +85,21 @@ public class PriceSourcesTests
     public async Task Source_that_cannot_be_read_fails(string key) =>
         Assert.IsType<PriceResult.Failed>(await With(new ManualEntry()).GetPriceAsync(key, Headphones, Stop));
 
+    [Theory]
+    [InlineData("2026-12-18", 1, "2026-12-01")]
+    [InlineData("2026-12-18", 18, "2026-12-18")]
+    [InlineData("2026-12-18", 19, "2026-11-19")]
+    [InlineData("2027-01-13", 14, "2026-12-14")]
+    // Shorter months use their last day.
+    [InlineData("2027-02-27", 31, "2027-01-31")]
+    [InlineData("2027-02-28", 31, "2027-02-28")]
+    [InlineData("2027-03-30", 31, "2027-02-28")]
+    [InlineData("2028-02-29", 30, "2028-02-29")]
+    public void Billing_period_starts_on_the_latest_billing_day(string today, int billingDay, string expected) =>
+        Assert.Equal(Day(expected), PriceSources.PeriodStart(Day(today), billingDay));
+
+    private static DateOnly Day(string date) => DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
+
     [Fact]
     public void Two_sources_cannot_share_a_key() =>
         Assert.Throws<ArgumentException>(() => With(new FakePriceSource("same", Price), new FakePriceSource("same", Price)));

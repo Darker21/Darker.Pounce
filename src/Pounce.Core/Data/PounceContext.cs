@@ -18,7 +18,7 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     {
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<Shop>().HasIndex(shop => new { shop.Source, shop.ExternalId }).IsUnique();
-        modelBuilder.Entity<SourceUsage>().HasKey(usage => new { usage.Source, usage.Month });
+        modelBuilder.Entity<SourceUsage>().HasKey(usage => new { usage.Source, usage.PeriodStart });
         modelBuilder.Entity<BudgetUsage>(usage =>
         {
             usage.HasKey(u => new { u.Scope, u.Month });

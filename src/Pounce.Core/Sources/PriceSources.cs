@@ -66,27 +66,29 @@ public sealed class PriceSources : IPriceSources
     {
         if (source is { MonthlyRequests: null, CostPerRequest: 0 }) return true;
 
-        var today = _clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var period = PeriodStart(today, source.BillingDay);
+        // The budget covers sources with different billing days, so it keeps to calendar months.
         var month = new DateOnly(today.Year, today.Month, 1);
+        var most = source.MonthlyRequests is { } limit ? limit * PercentForChecks / 100 : int.MaxValue;
         await using var database = await _databases.ConnectAsync(cancellationToken);
         // DSQL refuses writes that clash, sometimes only at the end, so the whole transaction is tried again.
         return await database.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
             await using var transaction = await database.Database.BeginTransactionAsync(token);
-            if (source.MonthlyRequests is { } limit)
+            // Returns nothing once the limit is reached.
+            var made = await database.Database.SqlQuery<int>($"""
+                INSERT INTO pounce.source_usage AS u (source, period_start, requests)
+                SELECT {source.Key}, {period}, 1 WHERE {most} > 0
+                ON CONFLICT (source, period_start) DO UPDATE SET requests = u.requests + 1 WHERE u.requests < {most}
+                RETURNING u.requests AS "Value"
+                """).ToListAsync(token);
+            if (made.Count == 0)
             {
-                var most = limit * PercentForChecks / 100;
-                if (await database.Database.ExecuteSqlAsync($"""
-                    INSERT INTO pounce.source_usage AS u (source, month, requests)
-                    SELECT {source.Key}, {month}, 1 WHERE {most} > 0
-                    ON CONFLICT (source, month) DO UPDATE SET requests = u.requests + 1 WHERE u.requests < {most}
-                    """, token) == 0)
-                {
-                    _logger.LogWarning("{Source} has used its price checks for this month", source.Key);
-                    return false;
-                }
+                _logger.LogWarning("{Source} has used its price checks for this billing period", source.Key);
+                return false;
             }
-            if (source.CostPerRequest != 0 && await database.Database.ExecuteSqlAsync($"""
+            if (source.CostPerRequest != 0 && made[0] > source.FreeRequests && await database.Database.ExecuteSqlAsync($"""
                 INSERT INTO pounce.budget_usage AS u (scope, month, spent_gbp)
                 SELECT {BudgetUsage.Total}, {month}, {source.CostPerRequest} WHERE {source.CostPerRequest} <= {MonthlyBudget}
                 ON CONFLICT (scope, month) DO UPDATE SET spent_gbp = u.spent_gbp + {source.CostPerRequest}
@@ -99,5 +101,14 @@ public sealed class PriceSources : IPriceSources
             await transaction.CommitAsync(token);
             return true;
         }, cancellationToken);
+    }
+
+    internal static DateOnly PeriodStart(DateOnly today, int billingDay)
+    {
+        var start = InMonthOf(today);
+        return start <= today ? start : InMonthOf(today.AddMonths(-1));
+
+        DateOnly InMonthOf(DateOnly date) =>
+            new(date.Year, date.Month, Math.Min(billingDay, DateTime.DaysInMonth(date.Year, date.Month)));
     }
 }

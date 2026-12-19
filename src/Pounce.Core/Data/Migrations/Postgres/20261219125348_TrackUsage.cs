@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Pounce.Core.Data.Migrations.Postgres
 {
     /// <inheritdoc />
-    public partial class TrackSpending : Migration
+    public partial class TrackUsage : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -24,6 +24,20 @@ namespace Pounce.Core.Data.Migrations.Postgres
                 {
                     table.PrimaryKey("pk_budget_usage", x => new { x.scope, x.month });
                 });
+
+            migrationBuilder.CreateTable(
+                name: "source_usage",
+                schema: "pounce",
+                columns: table => new
+                {
+                    source = table.Column<string>(type: "text", nullable: false),
+                    period_start = table.Column<DateOnly>(type: "date", nullable: false),
+                    requests = table.Column<int>(type: "integer", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_source_usage", x => new { x.source, x.period_start });
+                });
         }
 
         /// <inheritdoc />
@@ -31,6 +45,10 @@ namespace Pounce.Core.Data.Migrations.Postgres
         {
             migrationBuilder.DropTable(
                 name: "budget_usage",
+                schema: "pounce");
+
+            migrationBuilder.DropTable(
+                name: "source_usage",
                 schema: "pounce");
         }
     }

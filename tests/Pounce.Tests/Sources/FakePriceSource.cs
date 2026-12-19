@@ -10,6 +10,8 @@ public sealed class FakePriceSource(string key, Func<ListingRef, CancellationTok
     public string Key => key;
     public int? MonthlyRequests { get; init; }
     public decimal CostPerRequest { get; init; }
+    public int FreeRequests { get; init; }
+    public int BillingDay { get; init; } = 1;
     public List<ListingRef> Asked { get; } = [];
 
     public Task<PriceResult> GetPriceAsync(ListingRef listing, CancellationToken cancellationToken)

@@ -199,15 +199,15 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .HasColumnType("text")
                         .HasColumnName("source");
 
-                    b.Property<DateOnly>("Month")
+                    b.Property<DateOnly>("PeriodStart")
                         .HasColumnType("date")
-                        .HasColumnName("month");
+                        .HasColumnName("period_start");
 
                     b.Property<int>("Requests")
                         .HasColumnType("integer")
                         .HasColumnName("requests");
 
-                    b.HasKey("Source", "Month")
+                    b.HasKey("Source", "PeriodStart")
                         .HasName("pk_source_usage");
 
                     b.ToTable("source_usage", "pounce");

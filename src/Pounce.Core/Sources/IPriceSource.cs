@@ -6,11 +6,17 @@ public interface IPriceSource
     /// <summary>Saved with every listing, so never change it.</summary>
     string Key { get; }
 
-    /// <summary>The most requests to make in a calendar month. Null means there's no limit.</summary>
+    /// <summary>The most requests to make in a billing period, including free ones. Null means there's no limit.</summary>
     int? MonthlyRequests { get; }
 
-    /// <summary>The most one request can cost, in pounds and to four decimal places. Zero means it's free.</summary>
+    /// <summary>The most one request can cost once any free ones are used, in pounds and to four decimal places. Zero means it's always free.</summary>
     decimal CostPerRequest { get; }
+
+    /// <summary>How many requests are free in each billing period.</summary>
+    int FreeRequests => 0;
+
+    /// <summary>The day of the month its billing period starts. A shorter month uses its last day instead.</summary>
+    int BillingDay => 1;
 }
 
 /// <summary>A source that can look for products. Some can't, such as manual entry.</summary>

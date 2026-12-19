@@ -152,16 +152,16 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Checks_stop_at_80_percent_of_the_monthly_limit_until_the_next_month()
+    public async Task Checks_stop_at_80_percent_of_the_limit_until_the_next_billing_period()
     {
-        var source = new FakePriceSource("test", Price) { MonthlyRequests = 10 };
+        var source = new FakePriceSource("test", Price) { MonthlyRequests = 10, BillingDay = 14 };
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => AskAsync(Now)));
         Assert.Equal((8, 12), (answers.Count(a => a is PriceResult.Found), answers.Count(a => a is PriceResult.RateLimited)));
         Assert.Equal(8, source.Asked.Count);
 
-        Assert.IsType<PriceResult.RateLimited>(await AskAsync(new(2026, 12, 31, 23, 59, 59, TimeSpan.Zero)));
-        Assert.IsType<PriceResult.Found>(await AskAsync(new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        Assert.IsType<PriceResult.RateLimited>(await AskAsync(new(2027, 1, 13, 23, 59, 59, TimeSpan.Zero)));
+        Assert.IsType<PriceResult.Found>(await AskAsync(new(2027, 1, 14, 0, 0, 0, TimeSpan.Zero)));
 
         Task<PriceResult> AskAsync(DateTimeOffset now) =>
             Sources(database, now, source).GetPriceAsync("test", new ListingRef(new ShopRef("shop"), "1"), Stop);
@@ -182,7 +182,7 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
         {
             Assert.Equal(9.6m, (await connected.BudgetUsage.SingleAsync(Stop)).SpentGbp);
             // Being refused for its cost mustn't use up one of the source's requests.
-            Assert.Equal(one.Asked.Count, await connected.SourceUsage.SumAsync(u => u.Requests, Stop));
+            Assert.Equal(16, await connected.SourceUsage.SumAsync(u => u.Requests, Stop));
         }
 
         Assert.IsType<PriceResult.Found>(await AskAsync("free", Now));
@@ -190,6 +190,19 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
 
         Task<PriceResult> AskAsync(string source, DateTimeOffset now) =>
             Sources(database, now, one, two, free).GetPriceAsync(source, new ListingRef(new ShopRef("shop"), "1"), Stop);
+    }
+
+    [Fact]
+    public async Task Budget_only_pays_once_the_free_requests_are_used()
+    {
+        var source = new FakePriceSource("test", Price) { CostPerRequest = 0.01m, FreeRequests = 3 };
+        var sources = Sources(database, Now, source);
+
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => sources.GetPriceAsync("test", new ListingRef(new ShopRef("shop"), "1"), Stop)));
+
+        await using var connected = await database.ConnectAsync(Stop);
+        Assert.Equal(5, (await connected.SourceUsage.SingleAsync(Stop)).Requests);
+        Assert.Equal(0.02m, (await connected.BudgetUsage.SingleAsync(Stop)).SpentGbp);
     }
 
     [Fact]

@@ -192,7 +192,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | `User` | Id, login provider ID, email | The app’s own ID is used everywhere else |
-| `PriceSource` | Key, enabled, default and maximum checks per day, request limit, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
+| `PriceSource` | Key, enabled, default and maximum checks per day, request limit, free requests, billing day, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
 | `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
@@ -205,7 +205,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | Added with the Budget page in milestone 6 |
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
-| `SourceUsage` | Source, month, requests made | One row per source and month. Updated before each request to a source with a limit |
+| `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
 | `Alert` | `OwnerId`, type, watch, listing, price, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
@@ -297,11 +297,13 @@ The next check is set before the price is requested, so two rounds at once can't
 
 Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. “Check now” counts towards every limit and has a cooldown.
 
-Requests are counted by calendar month, in UTC. Each is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until the next month.
+Requests are counted by billing period, in UTC. Each source has its own billing day, and a shorter month uses its last day instead. Each request is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until its next billing period.
+
+Free requests left is the source's free requests minus the count, so it isn't stored. It only includes requests Pounce made, not others made with the same key.
 
 ### Budget check
 
-The source's request count and the cost are reserved before the call, in one transaction. This is the cost:
+The source's request count and the cost are reserved before the call, in one transaction. The count decides whether the request is free, and only paid ones add a cost. A running count is used because counting rows in a ledger first would let two requests at once both take the last free one. This is the cost:
 
 ```sql
 INSERT INTO budget_usage AS u (scope, month, spent_gbp)
@@ -310,13 +312,13 @@ ON CONFLICT (scope, month) DO UPDATE SET spent_gbp = u.spent_gbp + @cost
 WHERE u.spent_gbp + @cost <= @limit;
 ```
 
-The first paid request of a month creates that month's row, so no monthly job is needed. If either reservation changes no row, the transaction is rolled back and the request isn’t made. A request refused for its cost doesn't use up one of the source's requests.
+The £10 covers sources with different billing days, so it keeps to calendar months. The first paid request of a month creates that month's row, so no monthly job is needed. If either reservation changes no row, the transaction is rolled back and the request isn’t made. A request refused for its cost doesn't use up one of the source's requests.
 
 Make the paid request only after the transaction has committed. On DSQL, two reservations at once can conflict, so retry the whole transaction.
 
 A source doesn't need a budget of its own, because its monthly request limit already caps what it can cost. Every paid source should therefore have one.
 
-Until milestone 6, the £10 limit and each source's cost per request are set in code. The `Budget` table, pausing by hand, and the rules below for raising and lowering a limit arrive with the Budget page.
+Until milestone 6, the £10 limit and each source's costs and free requests are set in code. The `Budget` table, pausing by hand, and the rules below for raising and lowering a limit arrive with the Budget page.
 
 - **Budget used up:** paid checks pause until the month resets or the limit is raised. Free sources carry on.
 - **Budget can’t be read:** no paid calls are made.

@@ -9,11 +9,11 @@ using Pounce.Core.Data;
 
 #nullable disable
 
-namespace Pounce.Core.Data.Migrations.Postgres
+namespace Pounce.Core.Data.Migrations.Dsql
 {
-    [DbContext(typeof(PostgresContext))]
-    [Migration("20261219122248_CountRequests")]
-    partial class CountRequests
+    [DbContext(typeof(DsqlContext))]
+    [Migration("20261219125353_TrackUsage")]
+    partial class TrackUsage
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -25,6 +25,27 @@ namespace Pounce.Core.Data.Migrations.Postgres
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Pounce.Core.Data.BudgetUsage", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<decimal>("SpentGbp")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("numeric(12,4)")
+                        .HasColumnName("spent_gbp");
+
+                    b.HasKey("Scope", "Month")
+                        .HasName("pk_budget_usage");
+
+                    b.ToTable("budget_usage", "pounce");
+                });
 
             modelBuilder.Entity("Pounce.Core.Data.Listing", b =>
                 {
@@ -181,15 +202,15 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .HasColumnType("text")
                         .HasColumnName("source");
 
-                    b.Property<DateOnly>("Month")
+                    b.Property<DateOnly>("PeriodStart")
                         .HasColumnType("date")
-                        .HasColumnName("month");
+                        .HasColumnName("period_start");
 
                     b.Property<int>("Requests")
                         .HasColumnType("integer")
                         .HasColumnName("requests");
 
-                    b.HasKey("Source", "Month")
+                    b.HasKey("Source", "PeriodStart")
                         .HasName("pk_source_usage");
 
                     b.ToTable("source_usage", "pounce");
