@@ -239,7 +239,7 @@ Targets, alerts and the watch list all use the price of one item when you buy a 
 One request adds one product or many, so there is a single path to build and test.
 
 1. The user opens “Add products” and clicks “Add product”.
-2. A wide dialog opens, full screen on phones. The user sets criteria and shops, searches, and confirms the matches.
+2. A wide dialog opens, full screen on phones. The user sets criteria and shops, searches, and confirms the matches. If they leave the page part way through, coming back in the same tab reopens it with its results, so they don’t pay for the search twice.
 3. The product appears in a table on the main page. Clicking a row reopens the same dialog to edit it.
 4. “Add to watch list” sends the whole table in one request.
 

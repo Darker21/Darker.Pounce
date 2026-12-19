@@ -107,6 +107,84 @@ public class AddProductsTests : WebTest
         Assert.Equal([new ChosenMatch(Shop, "Amazon", Boxed)], saved.Matches);
     }
 
+    private const string Unfinished = "pounce-unfinished-person-1";
+
+    /// <summary>Leaves the page part way through, as View does in some browsers, then opens it again.</summary>
+    private async Task<IRenderedComponent<IComponent>> LeaveAndComeBack(params ProductDraft[] saved)
+    {
+        await DisposeComponentsAsync();
+        var kept = (string)JSInterop.Invocations["sessionStorage.setItem"].Last(call => (string?)call.Arguments[0] == Unfinished).Arguments[1]!;
+        var storage = JSInterop.Setup<string?>("sessionStorage.getItem", Unfinished);
+        var page = Open(saved);
+        // A real browser never answers before the page is drawn.
+        storage.SetResult(kept);
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("[role=dialog]")));
+        return page;
+    }
+
+    [Fact]
+    public async Task Coming_back_part_way_through_does_not_need_another_search()
+    {
+        var first = Open();
+        Click(first, "Add product");
+        SearchFor(first, "ryzen");
+        first.FindAll("input[type=checkbox]")[0].Change(true);
+        Field(first, "Name in your watch list").Change("Processor");
+        Field(first, "Target price").Change("280");
+
+        var page = await LeaveAndComeBack(Draft("Kettle"));
+
+        Assert.Contains("2 matches", page.Markup);
+        Assert.Equal(["Kettle"], Products(page));
+        Click(page, "Add to list");
+        page.WaitForAssertion(() => Assert.Equal(["Kettle", "Processor"], Products(page)));
+        Assert.Equal([new ChosenMatch(Shop, "Amazon", Boxed)], LastSaved()[1].Matches);
+        Assert.Equal(280, LastSaved()[1].TargetPrice);
+        Assert.Equal(["ryzen"], _search.Asked);
+    }
+
+    [Fact]
+    public async Task Coming_back_to_an_edit_still_changes_the_same_product()
+    {
+        var kettle = Draft("Kettle");
+        var first = Open(kettle);
+        Click(first, "Edit Kettle");
+        Field(first, "Name in your watch list").Change("Blue kettle");
+
+        var page = await LeaveAndComeBack(kettle);
+        Click(page, "Save changes");
+
+        page.WaitForAssertion(() => Assert.Equal(["Blue kettle"], Products(page)));
+        Assert.Equal(kettle.ClientId, Assert.Single(LastSaved()).ClientId);
+    }
+
+    [Theory]
+    [InlineData("Cancel")]
+    [InlineData("Add to list")]
+    public void Finished_product_is_not_opened_again(string button)
+    {
+        var page = Open();
+        Click(page, "Add product");
+        SearchFor(page, "ryzen");
+        page.FindAll("input[type=checkbox]")[0].Change(true);
+        Field(page, "Target price").Change("280");
+
+        Click(page, button);
+
+        page.WaitForAssertion(() => Assert.Equal(("sessionStorage.removeItem", Unfinished), JSInterop.Invocations
+            .Where(call => call.Arguments.FirstOrDefault() is Unfinished).Select(call => (call.Identifier, Unfinished)).Last()));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    public void Unreadable_unfinished_product_is_ignored(string saved)
+    {
+        JSInterop.Setup<string?>("sessionStorage.getItem", Unfinished).SetResult(saved);
+
+        Assert.DoesNotContain("Product to find", Open().Markup);
+    }
+
     [Fact]
     public void Missing_details_are_explained_and_nothing_is_added()
     {
@@ -358,7 +436,7 @@ public class AddProductsTests : WebTest
 
         page.WaitForAssertion(() => Assert.Empty(page.FindAll("[role=dialog]")));
         Assert.Equal(["First"], Products(page));
-        Assert.Empty(JSInterop.Invocations["sessionStorage.setItem"]);
+        Assert.DoesNotContain(JSInterop.Invocations["sessionStorage.setItem"], call => (string?)call.Arguments[0] == Saved);
     }
 
     [Fact]
