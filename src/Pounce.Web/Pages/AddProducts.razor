@@ -86,20 +86,31 @@
     {
         _person = (await SignIn).User.FindFirst("sub")?.Value ?? "";
         _list = await Drafts.LoadAsync(_person);
+        if (await Drafts.LoadUnfinishedAsync(_person) is not { } unfinished) return;
+        // Show the list now, because the next line waits for the dialog to close.
+        StateHasChanged();
+        await EditAsync(Products.Find(product => product.ClientId == unfinished.Editing), unfinished);
     }
 
-    private async Task EditAsync(ProductDraft? product)
+    private async Task EditAsync(ProductDraft? product, UnfinishedProduct? unfinished = null)
     {
+        var open = true;
         var dialog = await Dialogs.ShowAsync<ProductDialog>(
             product is null ? "Add product" : "Edit product",
             new DialogParameters<ProductDialog>
             {
                 { d => d.Product, product },
+                { d => d.Unfinished, unfinished },
+                { d => d.Keep, state => open ? Drafts.SaveUnfinishedAsync(_person, state) : ValueTask.CompletedTask },
                 { d => d.Others, Products.Where(other => other.ClientId != product?.ClientId).ToList() },
             },
             // A stray click outside would lose what they typed.
             new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = true });
-        if (await dialog.Result is not { Canceled: false, Data: ProductDraft done }) return;
+        var result = await dialog.Result;
+        // It's drawn once more as it closes, which mustn't keep it again.
+        open = false;
+        await Drafts.ForgetUnfinishedAsync(_person);
+        if (result is not { Canceled: false, Data: ProductDraft done }) return;
 
         var row = Products.FindIndex(p => p.ClientId == done.ClientId);
         if (row < 0) Products.Add(done);

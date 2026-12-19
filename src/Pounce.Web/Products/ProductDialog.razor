@@ -107,14 +107,33 @@
     [Parameter]
     public IReadOnlyList<ProductDraft> Others { get; set; } = [];
 
+    /// <summary>What they'd done before the page went away, if they were part way through.</summary>
+    [Parameter]
+    public UnfinishedProduct? Unfinished { get; set; }
+
+    /// <summary>Called with everything so far whenever it changes.</summary>
+    [Parameter]
+    public Func<UnfinishedProduct, ValueTask>? Keep { get; set; }
+
+    private UnfinishedProduct Now => new(Product?.ClientId, _query, _name, _target, [.. _chosen], _results);
+
     protected override void OnInitialized()
     {
-        if (Product is null) return;
-        _query = _name = Product.Name;
-        _target = Product.TargetPrice;
-        _chosen = [.. Product.Matches];
-        _earlier = [.. Product.Matches];
+        if (Unfinished is not null)
+            (_query, _name, _target, _chosen, _results) = (Unfinished.Query, Unfinished.Name, Unfinished.TargetPrice, [.. Unfinished.Chosen], Unfinished.Results);
+        else if (Product is not null)
+            (_query, _name, _target, _chosen) = (Product.Name, Product.Name, Product.TargetPrice, [.. Product.Matches]);
+        FindEarlier();
     }
+
+    // View can replace this page, because some browsers ignore a link's request for a new tab. Searching again costs money.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Keep is not null && !firstRender) await Keep(Now);
+    }
+
+    private void FindEarlier() =>
+        _earlier = [.. _chosen.Where(match => _results?.Any(shop => shop.Matches.Any(found => match.IsSameListing(new(shop.ShopId, shop.Shop, found)))) != true)];
 
     private RenderFragment Choice(ChosenMatch match) =>
         @<div>
@@ -156,8 +175,7 @@
         if (results is null) return;
 
         _results = results;
-        var listed = results.SelectMany(shop => shop.Matches.Select(match => new ChosenMatch(shop.ShopId, shop.Shop, match))).ToList();
-        _earlier = [.. _chosen.Where(match => !listed.Any(match.IsSameListing))];
+        FindEarlier();
         if (_name.Length == 0) _name = query;
     }
 
