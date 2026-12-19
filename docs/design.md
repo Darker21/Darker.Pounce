@@ -155,7 +155,7 @@ public interface IPriceReader : IPriceSource
 - Delivery and stock can be unknown. Canopy reports £0 delivery even when it's only free on a first order, so that counts as unknown.
 - Every price is read through `IPriceSources`, never from a source directly. It turns a crash into `Failed`, and limits and budgets are added there too, so nothing can skip them. Search gets the same protection when it's built.
 - Logs name the type of error only, because an error message can include an address with a key in it.
-- Retries and timeouts sit on `HttpClient`.
+- Timeouts sit on `HttpClient`. A source that counts or charges for requests never retries, because the extra request wouldn't have been counted.
 - The user confirms each match once. Scheduled checks then read that saved listing and never search again. This step is essential: automatic matching chose the wrong product for 2 of 10 in the source test.
 - Match on a barcode or part number where the source gives one, before falling back to the title.
 
@@ -165,11 +165,15 @@ Chosen on 18 December 2026 after the [source test](findings/price-sources.md).
 
 | Source | Covers | Cost | Before using it |
 | --- | --- | --- | --- |
-| Canopy | Amazon UK | 100 free requests a month, then $0.01 each; about $2 a month for 10 products checked daily | Canopy confirms how it gets Amazon's data and that prices may be stored |
-| Awin feeds | UK shops that approve us | Free to join | Awin accepts a private app, the shops we want offer feeds, and their terms allow storing prices |
+| Canopy | Amazon UK | 100 free requests a month, then $0.01 each; about $2 a month for 10 products checked daily | Agreed on 19 December 2026 |
+| Awin feeds | UK shops that approve us | Free to join | Agreed on 19 December 2026. Needs a feed key and a list of the shops that approved us |
 | Manual entry | Anything | Free | Nothing |
 
-If Canopy can't confirm both points, don't use it, and choose another source for Amazon. Awin hasn't been tested. If it isn't possible, eBay is the fallback. Work can start with manual entry, and with Canopy once it confirms, while Awin is decided.
+The Owner confirmed on 19 December 2026 that both can be used. Awin hasn't been tested yet. If it isn't possible, eBay is the fallback.
+
+Canopy's price is the cheapest new offer, including delivery. Used offers are ignored. If nobody is selling it new, the check fails rather than counting as "not found", because the product still exists. It stays within the free 100 requests a month until pay as you go is turned on, and it's left out when there's no key.
+
+Keys are kept in AWS Parameter Store, which is free, and in .NET user secrets locally.
 
 Sources not chosen:
 
@@ -477,7 +481,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 | Risk | Why it matters | What to do |
 | --- | --- | --- |
-| Canopy may not have Amazon's permission, or may not allow stored prices | Its site and terms mention neither, and the design needs a licensed source with price history | Ask Canopy in writing before relying on it |
+| Canopy may not have Amazon's permission, or may not allow stored prices | Its site and terms mention neither, and the design needs a licensed source with price history | Agreed on 19 December 2026. If Canopy's position changes, turn it off by removing its key |
 | No tested source covers other UK shops | Without one, version one only compares Amazon prices and manual entries | Apply to Awin now, with eBay as the fallback |
 | DSQL needs hand-written migrations and custom setup | A mistake, or an EF Core upgrade, could break deployments | Run the migrations against DSQL before each release, and recheck the setup on every upgrade |
 | DSQL migrations aren’t atomic | Each schema change commits separately, so a failure can leave one half applied | Keep migrations small and make every statement safe to run again |
@@ -499,7 +503,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 1. Prove the risks
 
 - [x] Test candidate price sources with 10 real products, and record coverage, cost and terms
-- [ ] Choose the two sources for version one: Canopy and Awin chosen, waiting for Canopy's answers and Awin's approval
+- [ ] Choose the two sources for version one: Canopy and Awin chosen and agreed, but Awin hasn't been tested
 - [x] Test the DSQL adapter on .NET 10: foreign keys, a second migration and a 90-day-low query
 - [x] Run the same model against PostgreSQL in Docker
 
@@ -518,7 +522,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 3. Price checking
 
-- [ ] Add the source interfaces, the first source and manual entry: the interfaces and manual entry are done, and Canopy is waiting for its answers
+- [x] Add the source interfaces, the first source and manual entry
 - [x] Add listings, prices and the scheduled check
 - [x] Check listings that disappear less often
 - [x] Work out price per item, including pack size and delivery

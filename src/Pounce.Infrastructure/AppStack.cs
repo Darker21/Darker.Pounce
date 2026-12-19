@@ -35,6 +35,8 @@ public sealed class AppStackProps : StackProps
 /// <summary>The parts that are safe to replace on any deployment.</summary>
 public sealed class AppStack : Stack
 {
+    private const string CanopyKey = "/pounce/canopy-api-key";
+
     private readonly AppStackProps _props;
     private readonly LogGroup _traces;
 
@@ -49,6 +51,13 @@ public sealed class AppStack : Stack
 
         var apiFunction = AddFunction("Api", "Pounce.Api", "api", Duration.Seconds(29));
         var priceChecker = AddFunction("PriceChecker", "Pounce.PriceChecker", "price-checker", Duration.Minutes(5));
+        // The Owner adds the key by hand, so it's never in the code or a template.
+        priceChecker.AddEnvironment("Canopy__ApiKeyParameter", CanopyKey);
+        priceChecker.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
+        {
+            Actions = ["ssm:GetParameter"],
+            Resources = [FormatArn(new ArnComponents { Service = "ssm", Resource = "parameter", ResourceName = CanopyKey.TrimStart('/') })],
+        }));
         AddDatabaseSetup(apiFunction, priceChecker);
 
         // A missed round is picked up by the next one, so don't retry.

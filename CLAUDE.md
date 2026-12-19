@@ -62,6 +62,14 @@ dotnet run --project src/Pounce.Api            # http://localhost:5100/api/healt
 dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
 ```
 
+The price checker only asks Canopy for prices if it has a key. Each check uses one of 100 free requests a month:
+
+```powershell
+dotnet user-secrets set "Canopy:ApiKey" "<key>" --project src/Pounce.PriceChecker
+```
+
+On AWS, the Owner keeps it in Parameter Store as a `SecureString` called `/pounce/canopy-api-key`.
+
 A Git hook can fix the style of C# files as you commit them. Turn it on once per clone:
 
 ```powershell

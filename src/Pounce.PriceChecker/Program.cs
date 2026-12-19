@@ -1,5 +1,7 @@
 using Amazon.Lambda.Core;
 using Amazon.Lambda.RuntimeSupport;
+using Amazon.SimpleSystemsManagement;
+using Amazon.SimpleSystemsManagement.Model;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -10,9 +12,10 @@ using Pounce.Core.Sources;
 using Pounce.Core.Telemetry;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
-var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+var configuration = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
+var canopyKey = await ReadCanopyKeyAsync();
 
-await using var services = new ServiceCollection()
+var setup = new ServiceCollection()
     .AddLogging(logging => logging
         .AddSimpleConsole(options => options.SingleLine = true)
         // These lines include full addresses, which can hold secrets.
@@ -22,8 +25,10 @@ await using var services = new ServiceCollection()
     .AddSingleton(TimeProvider.System)
     .AddSingleton<IPriceSource, ManualEntry>()
     .AddSingleton<IPriceSources, PriceSources>()
-    .AddScoped<IPriceCheckJob, PriceCheckJob>()
-    .BuildServiceProvider(validateScopes: true);
+    .AddScoped<IPriceCheckJob, PriceCheckJob>();
+// Without a key, Canopy is left out and nothing asks it for prices.
+if (canopyKey is not null) setup.AddSingleton<IPriceSource>(_ => new Canopy(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, canopyKey));
+await using var services = setup.BuildServiceProvider(validateScopes: true);
 
 // There's no web host here to start tracing, so ask for it directly.
 services.GetRequiredService<TracerProvider>();
@@ -43,6 +48,22 @@ using var bootstrap = LambdaBootstrapBuilder.Create(async (Stream _, ILambdaCont
     await RunOnceAsync(timeout.Token);
 }).Build();
 await bootstrap.RunAsync();
+
+// User secrets hold the key locally, and AWS Parameter Store holds it when deployed.
+async Task<string?> ReadCanopyKeyAsync()
+{
+    if (configuration["Canopy:ApiKey"] is { Length: > 0 } local) return local;
+    if (configuration["Canopy:ApiKeyParameter"] is not { Length: > 0 } name) return null;
+    try
+    {
+        using var store = new AmazonSimpleSystemsManagementClient();
+        return (await store.GetParameterAsync(new GetParameterRequest { Name = name, WithDecryption = true })).Parameter.Value.Trim();
+    }
+    catch (ParameterNotFoundException)
+    {
+        return null;
+    }
+}
 
 async Task RunOnceAsync(CancellationToken cancellationToken)
 {
