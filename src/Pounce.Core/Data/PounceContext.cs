@@ -11,11 +11,13 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<Shop> Shops => Set<Shop>();
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
+    public DbSet<SourceUsage> SourceUsage => Set<SourceUsage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<Shop>().HasIndex(shop => new { shop.Source, shop.ExternalId }).IsUnique();
+        modelBuilder.Entity<SourceUsage>().HasKey(usage => new { usage.Source, usage.Month });
         modelBuilder.Entity<Listing>(listing =>
         {
             listing.HasOne(l => l.Shop).WithMany().OnDelete(DeleteBehavior.Restrict);

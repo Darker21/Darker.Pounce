@@ -152,6 +152,33 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Checks_stop_at_80_percent_of_the_monthly_limit_until_the_next_month()
+    {
+        var source = new FakePriceSource("test", Price) { MonthlyRequests = 10 };
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => AskAsync(Now)));
+        Assert.Equal((8, 12), (answers.Count(a => a is PriceResult.Found), answers.Count(a => a is PriceResult.RateLimited)));
+        Assert.Equal(8, source.Asked.Count);
+
+        Assert.IsType<PriceResult.RateLimited>(await AskAsync(new(2026, 12, 31, 23, 59, 59, TimeSpan.Zero)));
+        Assert.IsType<PriceResult.Found>(await AskAsync(new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        Task<PriceResult> AskAsync(DateTimeOffset now) =>
+            Sources(database, now, source).GetPriceAsync("test", new ListingRef(new ShopRef("shop"), "1"), Stop);
+    }
+
+    [Fact]
+    public async Task Limit_too_small_to_share_allows_no_checks()
+    {
+        await AddAsync("1", due: Now);
+        var source = new FakePriceSource("test", Price) { MonthlyRequests = 1 };
+
+        await RunAsync(source);
+
+        Assert.Empty(source.Asked);
+    }
+
+    [Fact]
     public async Task Price_that_cannot_be_saved_does_not_stop_the_round()
     {
         var bad = await AddAsync("bad", due: Now.AddMinutes(-1));
@@ -187,7 +214,10 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     private static PriceCheckJob Job(IPounceDatabase database, IPriceSource source) => Job(database, Now, source);
 
     private static PriceCheckJob Job(IPounceDatabase database, DateTimeOffset now, IPriceSource source) =>
-        new(new PriceSources([source], NullLogger<PriceSources>.Instance), database, new StoppedClock(now), NullLogger<PriceCheckJob>.Instance);
+        new(Sources(database, now, source), database, new StoppedClock(now), NullLogger<PriceCheckJob>.Instance);
+
+    private static PriceSources Sources(IPounceDatabase database, DateTimeOffset now, IPriceSource source) =>
+        new([source], database, new StoppedClock(now), NullLogger<PriceSources>.Instance);
 
     private Task RunAsync(IPriceSource source) => Job(database, source).RunAsync(Stop);
 
@@ -232,7 +262,7 @@ public class PriceCheckRoundTests
         using var test = new Activity("test").Start();
 
         // Manual entry is a source, but nothing can check it.
-        await new PriceCheckJob(new PriceSources([new ManualEntry()], NullLogger<PriceSources>.Instance), new NoDatabase(),
+        await new PriceCheckJob(new PriceSources([new ManualEntry()], new NoDatabase(), TimeProvider.System, NullLogger<PriceSources>.Instance), new NoDatabase(),
             TimeProvider.System, NullLogger<PriceCheckJob>.Instance).RunAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(rounds, r => r.OperationName == "price check round" && r.TraceId == test.TraceId);
@@ -248,9 +278,9 @@ public class PriceCheckRoundTests
         Assert.Equal(At(expected), PriceCheckJob.NextCheck(At(due), At(now), TimeSpan.FromDays(days)));
 
     private static DateTimeOffset At(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
+}
 
-    private sealed class NoDatabase : IPounceDatabase
-    {
-        public Task<PounceContext> ConnectAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not needed");
-    }
+internal sealed class NoDatabase : IPounceDatabase
+{
+    public Task<PounceContext> ConnectAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not needed");
 }

@@ -192,7 +192,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | `User` | Id, login provider ID, email | The app’s own ID is used everywhere else |
-| `PriceSource` | Key, enabled, default and maximum checks per day, request limit and period, cost per request | One row per source |
+| `PriceSource` | Key, enabled, default and maximum checks per day, request limit, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
 | `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
@@ -205,7 +205,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | One for the platform, one per paid source |
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
-| `SourceUsage` | Source, period, requests made |  |
+| `SourceUsage` | Source, month, requests made | One row per source and month. Updated before each request to a source with a limit |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
 | `Alert` | `OwnerId`, type, watch, listing, price, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
@@ -281,6 +281,8 @@ The first value that is set wins, and the result is then capped at the source’
 2. The group’s default for that shop, using the highest if several groups include it
 3. The source’s default, once a day
 
+The first two arrive with watches. Until then, every listing is checked once a day.
+
 A shared listing uses the highest frequency any of its watchers is entitled to.
 
 The next check is set before the price is requested, so two rounds at once can't both pay for it. It keeps to the same time each day, however late a round runs. A check that fails waits for its next turn, because trying again could cost money.
@@ -294,6 +296,8 @@ The next check is set before the price is requested, so two rounds at once can't
 | Money per source and in total | Caps the bill | £10 a month in total |
 
 Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. “Check now” counts towards every limit and has a cooldown.
+
+Requests are counted by calendar month, in UTC. Each is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until the next month.
 
 ### Budget check
 
@@ -519,7 +523,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Add listings, prices and the scheduled check
 - [x] Check listings that disappear less often
 - [x] Work out price per item, including pack size and delivery
-- [ ] Add checks-per-listing and request limits
+- [x] Add checks-per-listing and request limits
 - [ ] Add the budget check around every paid request, with a pause at 100%
 - [ ] Add the second source
 
