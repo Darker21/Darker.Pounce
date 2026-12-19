@@ -37,5 +37,6 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymou
 app.MapGet("/api/me", (ICurrentUser user) => Results.Ok(new { role = user.Role.ToString() }));
 app.MapProductSearch();
 app.MapAddProductWatches();
+app.MapListProductWatches();
 
 app.Run();

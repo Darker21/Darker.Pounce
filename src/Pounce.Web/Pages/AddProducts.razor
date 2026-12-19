@@ -2,6 +2,7 @@
 @inject DraftStore Drafts
 @inject IDialogService Dialogs
 @inject IProductWatches Watches
+@inject NavigationManager Navigation
 @inject ISnackbar Toasts
 
 <PageTitle>Add products - Pounce</PageTitle>
@@ -149,7 +150,8 @@
         Products.RemoveAll(sent.Contains);
         await ListChangedAsync();
         Toasts.Add(sent.Count == 1 ? $"{sent[0].Name} added to your watch list" : $"{sent.Count} products added to your watch list");
-        await _add.FocusAsync();
+        if (Products.Count == 0) Navigation.NavigateTo("");
+        else await _add.FocusAsync();
     }
 
     private async Task ListChangedAsync()

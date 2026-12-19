@@ -1,13 +1,129 @@
 @page "/"
+@inject IProductWatches Watches
 
 <PageTitle>Watch list - Pounce</PageTitle>
 
-<MudText Typo="Typo.h1" Class="mb-6">Watch list</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-4 mb-6">
+    <MudText Typo="Typo.h1">Watch list</MudText>
+    @if (_watches is { Count: > 0 })
+    {
+        <MudButton Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
+    }
+</div>
 
-<MudPaper Outlined="true" Elevation="0" Class="pa-8">
-    <MudStack AlignItems="AlignItems.Center" Spacing="4">
-        <Companion />
-        <MudText Typo="Typo.h2" Align="Align.Center">No products yet</MudText>
-        <MudText Align="Align.Center">Products you watch will appear here, with their best price.</MudText>
-    </MudStack>
-</MudPaper>
+<div role="alert">
+    @if (_failed)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">Pounce couldn’t load your watch list. Check your connection, then try again.</MudAlert>
+    }
+</div>
+@if (_failed)
+{
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="LoadAsync">Try again</MudButton>
+}
+else if (_watches is null)
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <p class="pounce-hidden" role="status">Loading your watch list</p>
+        @for (var row = 0; row < 3; row++)
+        {
+            <MudSkeleton Height="56px" />
+        }
+    </MudPaper>
+}
+else if (_watches.Count == 0)
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-8">
+        <MudStack AlignItems="AlignItems.Center" Spacing="4">
+            <Companion />
+            <MudText Typo="Typo.h2" Align="Align.Center">No products yet</MudText>
+            <MudText Align="Align.Center">Products you watch will appear here, with their best price.</MudText>
+            <MudButton Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+else
+{
+    <MudTable Items="_watches" Outlined="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh scope="col">Product</MudTh>
+            <MudTh scope="col">Best price</MudTh>
+            <MudTh scope="col">Target price</MudTh>
+            <MudTh scope="col">Since last check</MudTh>
+            <MudTh scope="col">Status</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Product" Class="pounce-break">
+                <div>
+                    <div class="pounce-strong">@context.Name</div>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">@context.Shop</MudText>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Best price">
+                @if (context.BestPrice is { } best)
+                {
+                    <div>
+                        <div class="pounce-price pounce-strong">@Money.Show(best.Amount)</div>
+                        @if (!best.IncludesDelivery)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Delivery not included</MudText>
+                        }
+                    </div>
+                }
+                else
+                {
+                    @:No price yet
+                }
+            </MudTd>
+            <MudTd DataLabel="Target price" Class="pounce-price">@Money.Show(context.TargetPrice)</MudTd>
+            <MudTd DataLabel="Since last check" Class="pounce-price">
+                @switch (context.Change)
+                {
+                    case null:
+                        @:Unknown
+                        break;
+                    case 0:
+                        @:No change
+                        break;
+                    case < 0:
+                        <MudText Typo="Typo.body2" HtmlTag="span" Color="Color.Success" Class="pounce-strong"><span aria-hidden="true">↓ </span>−@Money.Show(-context.Change)</MudText>
+                        break;
+                    default:
+                        <MudText Typo="Typo.body2" HtmlTag="span" Color="Color.Error" Class="pounce-strong"><span aria-hidden="true">↑ </span>+@Money.Show(context.Change)</MudText>
+                        break;
+                }
+            </MudTd>
+            <MudTd DataLabel="Status">
+                @switch (context.Status)
+                {
+                    case WatchStatus.BelowTarget:
+                        <MudChip T="string" Variant="Variant.Text" Color="Color.Success" Icon="@Icons.Material.Outlined.Check">Below target</MudChip>
+                        break;
+                    case WatchStatus.ChecksDelayed:
+                        <MudChip T="string" Variant="Variant.Text" Color="Color.Warning" Icon="@Icons.Material.Outlined.WarningAmber">Checks delayed</MudChip>
+                        break;
+                    case WatchStatus.NoLongerFound:
+                        <MudChip T="string" Variant="Variant.Text" Color="Color.Error" Icon="@Icons.Material.Outlined.Close">No longer found</MudChip>
+                        break;
+                    default:
+                        <MudChip T="string" Variant="Variant.Outlined" Color="Color.Default" Icon="@Icons.Material.Outlined.Schedule">Waiting</MudChip>
+                        break;
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private IReadOnlyList<WatchSummary>? _watches;
+    private bool _failed;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _failed = false;
+        _watches = await Watches.ListAsync();
+        _failed = _watches is null;
+    }
+}

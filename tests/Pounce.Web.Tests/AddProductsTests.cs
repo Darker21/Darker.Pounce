@@ -32,25 +32,11 @@ public class AddProductsTests : WebTest
         }
     }
 
-    private sealed class FakeWatches : IProductWatches
-    {
-        public List<(Guid RequestId, string[] Names)> Sent { get; } = [];
-        public Func<IReadOnlyList<ProductDraft>, IReadOnlyDictionary<string, string[]>?> Answer { get; set; } = _ => new Dictionary<string, string[]>();
-
-        public Task<IReadOnlyDictionary<string, string[]>?> AddAsync(Guid requestId, IReadOnlyList<ProductDraft> products)
-        {
-            Sent.Add((requestId, [.. products.Select(product => product.Name)]));
-            return Task.FromResult(Answer(products));
-        }
-    }
-
     private readonly FakeSearch _search = new();
-    private readonly FakeWatches _watches = new();
 
     public AddProductsTests()
     {
         Services.AddSingleton<IProductSearch>(_search);
-        Services.AddSingleton<IProductWatches>(_watches);
         Services.AddScoped<DraftStore>();
         AddAuthorization().SetAuthorized("me@pounce.example").SetClaims(new Claim("sub", "person-1"));
     }
@@ -238,17 +224,18 @@ public class AddProductsTests : WebTest
 
         Click(page, "Add to watch list");
 
-        Assert.Equal(["First", "Second"], Assert.Single(_watches.Sent).Names);
+        Assert.Equal(["First", "Second"], Assert.Single(Watches.Sent).Names);
         Assert.Empty(Products(page));
         Assert.Empty(LastSaved());
         Assert.Contains("2 products added to your watch list", page.Markup);
+        Assert.Equal("http://localhost/", Navigation.Uri);
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent.Trim() == "Add to watch list");
     }
 
     [Fact]
     public void Problem_is_shown_on_its_row_and_nothing_is_lost()
     {
-        _watches.Answer = sent => new Dictionary<string, string[]> { [sent[1].ClientId.ToString()] = ["You already watch this as “Old one”"] };
+        Watches.Answer = sent => new Dictionary<string, string[]> { [sent[1].ClientId.ToString()] = ["You already watch this as “Old one”"] };
         var page = Open(Draft("First"), Draft("Second"));
 
         Click(page, "Add to watch list");
@@ -266,7 +253,7 @@ public class AddProductsTests : WebTest
     [Fact]
     public void Problem_with_the_whole_request_is_shown_above_the_list()
     {
-        _watches.Answer = _ => new Dictionary<string, string[]> { ["products"] = ["Add between 1 and 25 products at a time"] };
+        Watches.Answer = _ => new Dictionary<string, string[]> { ["products"] = ["Add between 1 and 25 products at a time"] };
         var page = Open(Draft("First"));
 
         Click(page, "Add to watch list");
@@ -278,7 +265,7 @@ public class AddProductsTests : WebTest
     [Fact]
     public void Lost_answer_can_be_tried_again_safely_but_a_changed_list_is_a_new_request()
     {
-        _watches.Answer = _ => null;
+        Watches.Answer = _ => null;
         var page = Open(Draft("First"), Draft("Second"));
 
         Click(page, "Add to watch list");
@@ -288,8 +275,8 @@ public class AddProductsTests : WebTest
         Click(page, "Remove Second");
         Click(page, "Add to watch list");
 
-        Assert.Equal([SavedRequest, SavedRequest], _watches.Sent.Take(2).Select(sent => sent.RequestId));
-        Assert.NotEqual(SavedRequest, _watches.Sent[2].RequestId);
+        Assert.Equal([SavedRequest, SavedRequest], Watches.Sent.Take(2).Select(sent => sent.RequestId));
+        Assert.NotEqual(SavedRequest, Watches.Sent[2].RequestId);
     }
 
     [Fact]

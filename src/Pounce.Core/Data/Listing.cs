@@ -3,6 +3,9 @@ namespace Pounce.Core.Data;
 /// <summary>One product at one shop. Everyone watching it shares it, so never show who else is.</summary>
 public sealed class Listing
 {
+    /// <summary>Three days of misses. It's half a day less, because rounds don't start at exactly the same time each day.</summary>
+    public static readonly TimeSpan MissesAllowed = TimeSpan.FromDays(2.5);
+
     public Guid Id { get; init; } = Guid.CreateVersion7();
     public required Guid ShopId { get; init; }
     public Shop Shop { get; init; } = null!;

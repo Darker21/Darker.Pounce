@@ -22,9 +22,6 @@ public sealed class PriceCheckJob(
     private static readonly TimeSpan Daily = TimeSpan.FromDays(1);
     private static readonly TimeSpan Weekly = TimeSpan.FromDays(7);
 
-    /// <summary>Three days of misses. It's half a day less, because rounds don't start at exactly the same time each day.</summary>
-    private static readonly TimeSpan MissesAllowed = TimeSpan.FromDays(2.5);
-
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         using var round = PounceTelemetry.Source.StartActivity("price check round", ActivityKind.Consumer);
@@ -87,7 +84,7 @@ public sealed class PriceCheckJob(
     /// source was broken, its price returns without anyone having to do anything.
     /// </summary>
     private TimeSpan TimeBetweenChecks(Listing listing) =>
-        clock.GetUtcNow() - listing.NotFoundSince >= MissesAllowed ? Weekly : Daily;
+        clock.GetUtcNow() - listing.NotFoundSince >= Listing.MissesAllowed ? Weekly : Daily;
 
     private async Task<bool> CheckAsync(PounceContext database, Listing listing, CancellationToken cancellationToken)
     {

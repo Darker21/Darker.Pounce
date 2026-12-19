@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Pounce.Web.Login;
+using Pounce.Web.Products;
 
 namespace Pounce.Web.Tests;
 
@@ -20,10 +21,26 @@ public sealed class FakeAccounts : IAccountService
     }
 }
 
+public sealed class FakeWatches : IProductWatches
+{
+    public Func<Task<IReadOnlyList<WatchSummary>?>> List { get; set; } = () => Task.FromResult<IReadOnlyList<WatchSummary>?>([]);
+    public List<(Guid RequestId, string[] Names)> Sent { get; } = [];
+    public Func<IReadOnlyList<ProductDraft>, IReadOnlyDictionary<string, string[]>?> Answer { get; set; } = _ => new Dictionary<string, string[]>();
+
+    public Task<IReadOnlyList<WatchSummary>?> ListAsync() => List();
+
+    public Task<IReadOnlyDictionary<string, string[]>?> AddAsync(Guid requestId, IReadOnlyList<ProductDraft> products)
+    {
+        Sent.Add((requestId, [.. products.Select(product => product.Name)]));
+        return Task.FromResult(Answer(products));
+    }
+}
+
 /// <summary>Sets up what every component needs. Nothing here reaches a browser, the API or a login provider.</summary>
 public abstract class WebTest : BunitContext
 {
     protected FakeAccounts Accounts { get; } = new();
+    protected FakeWatches Watches { get; } = new();
 
     protected BunitNavigationManager Navigation => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
 
@@ -32,6 +49,7 @@ public abstract class WebTest : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
         Services.AddSingleton<IAccountService>(Accounts);
+        Services.AddSingleton<IProductWatches>(Watches);
     }
 
     /// <summary>What the browser tab would say.</summary>
