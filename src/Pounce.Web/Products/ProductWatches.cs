@@ -27,6 +27,12 @@ public interface IProductWatches
     /// were saved, and null if there was no clear answer.
     /// </returns>
     Task<IReadOnlyDictionary<string, string[]>?> AddAsync(Guid requestId, IReadOnlyList<ProductDraft> products);
+
+    /// <returns>False if there was no clear answer. Trying again is safe.</returns>
+    Task<bool> StopAsync(Guid id);
+
+    /// <returns>False if it's too late, or they've added the product again since. Null if there was no clear answer.</returns>
+    Task<bool?> UndoStopAsync(Guid id);
 }
 
 public sealed class ProductWatches(HttpClient api) : IProductWatches
@@ -70,6 +76,37 @@ public sealed class ProductWatches(HttpClient api) : IProductWatches
                 return (await response.Content.ReadFromJsonAsync<Refusal>())?.Errors is { Count: > 0 } errors ? errors : null;
             response.EnsureSuccessStatusCode();
             return new Dictionary<string, string[]>();
+        }
+        catch (AccessTokenNotAvailableException expired)
+        {
+            // Their login ran out and couldn't be renewed, so they need to sign in again.
+            expired.Redirect();
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
+    // If it isn't there, they've already stopped it somewhere else.
+    public async Task<bool> StopAsync(Guid id) =>
+        await SendAsync(HttpMethod.Delete, $"api/product-watches/{id}") is HttpStatusCode.NoContent or HttpStatusCode.NotFound;
+
+    public async Task<bool?> UndoStopAsync(Guid id) => await SendAsync(HttpMethod.Post, $"api/product-watches/{id}/undo-stop") switch
+    {
+        HttpStatusCode.NoContent => true,
+        HttpStatusCode.NotFound or HttpStatusCode.Conflict => false,
+        _ => null,
+    };
+
+    private async Task<HttpStatusCode?> SendAsync(HttpMethod method, string address)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(method, address);
+            using var response = await api.SendAsync(request);
+            return response.StatusCode;
         }
         catch (AccessTokenNotAvailableException expired)
         {

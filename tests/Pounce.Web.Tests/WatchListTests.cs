@@ -1,5 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
+using Microsoft.AspNetCore.Components;
+using Pounce.Web.Layout;
 using Pounce.Web.Pages;
 using Pounce.Web.Products;
 
@@ -74,6 +76,83 @@ public class WatchListTests : WebTest
         Assert.Single(page.FindAll("td[data-label=Status] svg"));
     }
 
+    private static WatchSummary Named(string name) => Kettle() with { Id = Guid.NewGuid(), Name = name };
+
+    private static string[] Names(IRenderedComponent<IComponent> page) =>
+        [.. page.FindAll("tbody td[data-label=Product] .pounce-strong").Select(name => name.TextContent)];
+
+    /// <summary>The page inside its layout, which is what shows toasts.</summary>
+    private IRenderedComponent<IComponent> OpenWithToasts(params WatchSummary[] watches)
+    {
+        this.AddAuthorization().SetAuthorized("owner@pounce.example");
+        Watches.List = () => Task.FromResult<IReadOnlyList<WatchSummary>?>(watches);
+        return Render<MainLayout>(layout => layout.Add(l => l.Body, body =>
+        {
+            body.OpenComponent<Home>(0);
+            body.CloseComponent();
+        }));
+    }
+
+    private static void Press(IRenderedComponent<IComponent> page, string name) =>
+        page.FindAll("button").Single(button => (button.GetAttribute("aria-label") ?? button.TextContent.Trim()) == name).Click();
+
+    [Fact]
+    public void Stopped_watch_goes_at_once_and_undo_puts_it_back_in_place()
+    {
+        var kettle = Named("Kettle");
+        var page = OpenWithToasts(Named("Flask"), kettle, Named("Toaster"));
+
+        Press(page, "Stop watching Kettle");
+
+        Assert.Equal(["Flask", "Toaster"], Names(page));
+        Assert.Contains("Stopped watching Kettle", page.Markup);
+
+        Press(page, "Undo");
+
+        Assert.Equal(["Flask", "Kettle", "Toaster"], Names(page));
+        Assert.Equal([$"stop {kettle.Id}", $"undo {kettle.Id}"], Watches.Changes);
+    }
+
+    [Fact]
+    public void Stopping_the_last_watch_shows_the_empty_list_and_can_be_undone()
+    {
+        var page = OpenWithToasts(Named("Kettle"));
+
+        Press(page, "Stop watching Kettle");
+        Assert.Contains("No products yet", page.Markup);
+
+        Press(page, "Undo");
+        Assert.Equal(["Kettle"], Names(page));
+    }
+
+    [Fact]
+    public void Watch_stays_in_the_list_if_it_could_not_be_stopped()
+    {
+        Watches.CanStop = false;
+        var page = OpenWithToasts(Named("Kettle"));
+
+        Press(page, "Stop watching Kettle");
+
+        Assert.Equal(["Kettle"], Names(page));
+        Assert.Contains("couldn’t stop watching Kettle", page.Find("[role=alert]").TextContent);
+        Assert.DoesNotContain("Stopped watching", page.Markup);
+    }
+
+    [Theory]
+    [InlineData(false, "It’s too late to undo that. Add Kettle again")]
+    [InlineData(null, "Pounce couldn’t undo that. Check your connection")]
+    public void Failed_undo_says_so_and_what_to_do(bool? answer, string expected)
+    {
+        Watches.CanUndo = answer;
+        var page = OpenWithToasts(Named("Flask"), Named("Kettle"));
+
+        Press(page, "Stop watching Kettle");
+        Press(page, "Undo");
+
+        Assert.Equal(["Flask"], Names(page));
+        Assert.Contains(expected, page.Markup);
+    }
+
     [Fact]
     public void Loading_is_announced_and_never_looks_like_an_empty_list()
     {
@@ -103,17 +182,21 @@ public class WatchListTests : WebTest
         Assert.Equal("", page.Find("[role=alert]").TextContent.Trim());
     }
 
+    private static string? Asked { get; set; }
+
     private sealed class FakeApi(Func<HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Equal((HttpMethod.Get, "https://pounce.example/api/product-watches"), (request.Method, request.RequestUri!.ToString()));
+            Asked = $"{request.Method} {request.RequestUri}";
             return Task.FromResult(answer());
         }
     }
 
-    private static Task<IReadOnlyList<WatchSummary>?> Ask(Func<HttpResponseMessage> answer) =>
-        new ProductWatches(new HttpClient(new FakeApi(answer)) { BaseAddress = new Uri("https://pounce.example/") }).ListAsync();
+    private static ProductWatches Api(Func<HttpResponseMessage> answer) =>
+        new(new HttpClient(new FakeApi(answer)) { BaseAddress = new Uri("https://pounce.example/") });
+
+    private static Task<IReadOnlyList<WatchSummary>?> Ask(Func<HttpResponseMessage> answer) => Api(answer).ListAsync();
 
     private static Func<HttpResponseMessage> Answering(HttpStatusCode status, string body) =>
         () => new HttpResponseMessage(status) { Content = new StringContent(body) };
@@ -128,6 +211,29 @@ public class WatchListTests : WebTest
             """));
 
         Assert.Equal(new WatchSummary(id, "Kettle", "Amazon", 20, new BestPrice(19.5m, true), -1, WatchStatus.BelowTarget), Assert.Single(watches!));
+        Assert.Equal("GET https://pounce.example/api/product-watches", Asked);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, true, true)]
+    [InlineData(HttpStatusCode.NotFound, true, false)]
+    [InlineData(HttpStatusCode.Conflict, false, false)]
+    [InlineData(HttpStatusCode.InternalServerError, false, null)]
+    public async Task Stop_and_undo_understand_every_answer(HttpStatusCode status, bool stopped, bool? undone)
+    {
+        var id = Guid.NewGuid();
+
+        Assert.Equal(stopped, await Api(Answering(status, "")).StopAsync(id));
+        Assert.Equal($"DELETE https://pounce.example/api/product-watches/{id}", Asked);
+        Assert.Equal(undone, await Api(Answering(status, "")).UndoStopAsync(id));
+        Assert.Equal($"POST https://pounce.example/api/product-watches/{id}/undo-stop", Asked);
+    }
+
+    [Fact]
+    public async Task Stopping_offline_is_never_mistaken_for_success()
+    {
+        Assert.False(await Api(() => throw new HttpRequestException("offline")).StopAsync(Guid.NewGuid()));
+        Assert.Null(await Api(() => throw new HttpRequestException("offline")).UndoStopAsync(Guid.NewGuid()));
     }
 
     [Fact]
@@ -145,7 +251,10 @@ public class WatchListTests : WebTest
             new InteractiveRequestOptions { Interaction = InteractionType.GetToken, ReturnUrl = "http://localhost/" });
 
         Assert.Null(await Ask(() => throw new AccessTokenNotAvailableException(Navigation, expired, [])));
+        AssertSentTo("authentication/login", InteractionType.GetToken);
 
+        Navigation.NavigateTo("");
+        Assert.False(await Api(() => throw new AccessTokenNotAvailableException(Navigation, expired, [])).StopAsync(Guid.NewGuid()));
         AssertSentTo("authentication/login", InteractionType.GetToken);
     }
 }

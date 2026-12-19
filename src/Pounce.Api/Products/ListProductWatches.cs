@@ -38,7 +38,7 @@ public static class ListProductWatches
         var rows = await (
             from owner in database.Users
             where owner.LoginId == user.LoginId
-            join watch in database.ProductWatches on owner.Id equals watch.OwnerId
+            join watch in database.ProductWatches.Where(w => w.StoppedAt == null) on owner.Id equals watch.OwnerId
             join link in database.WatchListings on new { WatchId = watch.Id, watch.OwnerId } equals new { link.WatchId, link.OwnerId }
             join listing in database.Listings on link.ListingId equals listing.Id
             select new Row(

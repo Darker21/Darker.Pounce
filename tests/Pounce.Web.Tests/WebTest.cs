@@ -34,6 +34,22 @@ public sealed class FakeWatches : IProductWatches
         Sent.Add((requestId, [.. products.Select(product => product.Name)]));
         return Task.FromResult(Answer(products));
     }
+
+    public bool CanStop { get; set; } = true;
+    public bool? CanUndo { get; set; } = true;
+    public List<string> Changes { get; } = [];
+
+    public Task<bool> StopAsync(Guid id)
+    {
+        Changes.Add($"stop {id}");
+        return Task.FromResult(CanStop);
+    }
+
+    public Task<bool?> UndoStopAsync(Guid id)
+    {
+        Changes.Add($"undo {id}");
+        return Task.FromResult(CanUndo);
+    }
 }
 
 /// <summary>Sets up what every component needs. Nothing here reaches a browser, the API or a login provider.</summary>

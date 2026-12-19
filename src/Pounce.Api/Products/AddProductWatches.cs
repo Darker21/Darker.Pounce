@@ -84,13 +84,21 @@ public static class AddProductWatches
         // Only ever this person's own watches. Saying anything about someone else's would reveal it.
         var listingIds = listings.Values.ToList();
         var watched = await database.WatchListings.Where(l => l.OwnerId == owner && listingIds.Contains(l.ListingId))
-            .Join(database.ProductWatches.Where(w => w.OwnerId == owner), l => l.WatchId, w => w.Id, (l, w) => new { l.ListingId, w.Name })
+            .Join(database.ProductWatches.Where(w => w.OwnerId == owner && w.StoppedAt == null), l => l.WatchId, w => w.Id, (l, w) => new { l.ListingId, w.Name })
             .ToDictionaryAsync(l => l.ListingId, l => l.Name, cancellationToken);
         var repeated = products
             .Select(p => (p.ClientId, Name: p.Listings.Select(l => watched.GetValueOrDefault(listings[l])).FirstOrDefault(name => name is not null)))
             .Where(p => p.Name is not null)
             .ToDictionary(p => p.ClientId.ToString(), p => new[] { $"You already watch this as “{p.Name}”" });
         if (repeated.Count > 0) return repeated;
+
+        // Watching something again replaces the watch they stopped, because a person can only have each listing once.
+        var replaced = await database.ProductWatches
+            .Where(w => w.OwnerId == owner && w.StoppedAt != null
+                && database.WatchListings.Any(l => l.OwnerId == owner && l.WatchId == w.Id && listingIds.Contains(l.ListingId)))
+            .Select(w => w.Id).ToListAsync(cancellationToken);
+        await database.WatchListings.Where(l => l.OwnerId == owner && replaced.Contains(l.WatchId)).ExecuteDeleteAsync(cancellationToken);
+        await database.ProductWatches.Where(w => w.OwnerId == owner && replaced.Contains(w.Id)).ExecuteDeleteAsync(cancellationToken);
 
         foreach (var product in products)
         {

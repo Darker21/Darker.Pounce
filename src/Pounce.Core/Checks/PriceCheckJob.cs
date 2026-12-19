@@ -37,6 +37,9 @@ public sealed class PriceCheckJob(
         var due = await database.Listings
             .Include(listing => listing.Shop)
             .Where(listing => listing.NextCheckAt <= started && listing.Shop.Enabled && sources.Readable.Contains(listing.Source))
+            // Checks can cost money, so don't make any that nobody is waiting for.
+            .Where(listing => database.WatchListings.Any(link =>
+                link.ListingId == listing.Id && database.ProductWatches.Any(watch => watch.Id == link.WatchId && watch.StoppedAt == null)))
             .OrderBy(listing => listing.NextCheckAt)
             .Take(MostPerRound)
             .ToListAsync(cancellationToken);

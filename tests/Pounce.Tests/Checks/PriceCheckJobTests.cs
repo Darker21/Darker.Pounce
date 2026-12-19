@@ -63,6 +63,24 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Listing_is_only_checked_while_someone_is_watching_it()
+    {
+        await AddAsync("everyone stopped", due: Now, stopped: [true, true]);
+        await AddAsync("one still watching", due: Now, stopped: [true, false]);
+        await using (var connected = await database.ConnectAsync(Stop))
+        {
+            var shop = await connected.Shops.SingleAsync(Stop);
+            connected.Add(new Listing { ShopId = shop.Id, Source = "test", ExternalId = "never watched", NextCheckAt = Now });
+            await connected.SaveChangesAsync(Stop);
+        }
+        var source = new FakePriceSource("test", Price);
+
+        await RunAsync(source);
+
+        Assert.Equal("one still watching", Assert.Single(source.Asked).ExternalId);
+    }
+
+    [Fact]
     public async Task Two_rounds_at_once_ask_for_each_price_once()
     {
         for (var i = 0; i < 10; i++) await AddAsync($"{i}", due: Now);
@@ -272,7 +290,7 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
 
     private Task RunAsync(IPriceSource source) => Job(database, source).RunAsync(Stop);
 
-    private async Task<Guid> AddAsync(string externalId, DateTimeOffset? due, bool enabled = true, string sourceKey = "test")
+    private async Task<Guid> AddAsync(string externalId, DateTimeOffset? due, bool enabled = true, string sourceKey = "test", params bool[] stopped)
     {
         await using var connected = await database.ConnectAsync(Stop);
         var shopId = enabled ? "shop" : "closed";
@@ -281,6 +299,21 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
         var listing = new Listing { Shop = shop, ShopId = shop.Id, Source = sourceKey, ExternalId = externalId, NextCheckAt = due };
         if (connected.Entry(shop).State == EntityState.Detached) connected.Add(shop);
         connected.Add(listing);
+        // Nobody has their checks stopped unless the test says so.
+        foreach (var isStopped in stopped is [] ? [false] : stopped)
+        {
+            var owner = new User { LoginId = $"{Guid.NewGuid()}" };
+            var watch = new ProductWatch
+            {
+                OwnerId = owner.Id,
+                Name = externalId,
+                TargetPrice = 1,
+                CreatedAt = Now,
+                ExpiresAt = Now.AddDays(90),
+                StoppedAt = isStopped ? Now : null,
+            };
+            connected.AddRange(owner, watch, new WatchListing { OwnerId = owner.Id, WatchId = watch.Id, ListingId = listing.Id });
+        }
         await connected.SaveChangesAsync(Stop);
         return listing.Id;
     }
