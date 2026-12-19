@@ -35,26 +35,35 @@ public static class ListProductWatches
         ICurrentUser user, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
     {
         await using var database = await databases.ConnectAsync(cancellationToken);
-        var rows = await (
-            from owner in database.Users
-            where owner.LoginId == user.LoginId
-            join watch in database.ProductWatches.Where(w => w.StoppedAt == null) on owner.Id equals watch.OwnerId
-            join link in database.WatchListings on new { WatchId = watch.Id, watch.OwnerId } equals new { link.WatchId, link.OwnerId }
-            join listing in database.Listings on link.ListingId equals listing.Id
-            select new Row(
-                watch, listing.Shop.Name, link.PackSize, listing.NotFoundSince,
-                // Earlier prices would show that someone else was already watching it.
-                database.PricePoints.Where(p => p.ListingId == listing.Id && p.CheckedAt >= watch.CreatedAt)
-                    .OrderByDescending(p => p.CheckedAt).Take(2).ToList()))
-            .AsNoTracking().ToListAsync(cancellationToken);
+        // Two are enough to show what changed.
+        var rows = await Rows(database, user, prices: 2).ToListAsync(cancellationToken);
         var now = clock.GetUtcNow();
         return Results.Ok(rows.GroupBy(row => row.Watch.Id).Select(watch => Summarise([.. watch], now)).OrderBy(watch => watch.Name));
     }
 
-    /// <param name="Prices">The newest two, newest first.</param>
-    private sealed record Row(ProductWatch Watch, string Shop, int PackSize, DateTimeOffset? NotFoundSince, List<PricePoint> Prices);
+    /// <summary>Everything this person is watching, with one row for each listing.</summary>
+    /// <param name="prices">The most prices to read for each listing.</param>
+    internal static IQueryable<Row> Rows(PounceContext database, ICurrentUser user, int prices, Guid? onlyWatch = null) =>
+        (
+            from owner in database.Users
+            where owner.LoginId == user.LoginId
+            join watch in database.ProductWatches.Where(w => w.StoppedAt == null && (onlyWatch == null || w.Id == onlyWatch)) on owner.Id equals watch.OwnerId
+            join link in database.WatchListings on new { WatchId = watch.Id, watch.OwnerId } equals new { link.WatchId, link.OwnerId }
+            join listing in database.Listings on link.ListingId equals listing.Id
+            select new Row(
+                watch, listing.Shop.Name, listing.ExternalId, link.PackSize, listing.NotFoundSince,
+                // Earlier prices would show that someone else was already watching it.
+                database.PricePoints.Where(p => p.ListingId == listing.Id && p.CheckedAt >= watch.CreatedAt)
+                    .OrderByDescending(p => p.CheckedAt).Take(prices).ToList()))
+            .AsNoTracking();
 
-    private static WatchSummary Summarise(List<Row> listings, DateTimeOffset now)
+    /// <param name="Prices">Newest first.</param>
+    internal sealed record Row(ProductWatch Watch, string Shop, string ExternalId, int PackSize, DateTimeOffset? NotFoundSince, List<PricePoint> Prices)
+    {
+        public bool IsLost(DateTimeOffset now) => now - Later(NotFoundSince, Watch.CreatedAt) >= Listing.MissesAllowed;
+    }
+
+    internal static WatchSummary Summarise(List<Row> listings, DateTimeOffset now)
     {
         var watch = listings[0].Watch;
         var priced = listings.Where(listing => listing.Prices.Count > 0).ToList();
@@ -67,7 +76,7 @@ public static class ListProductWatches
 
         var status =
             current.Count > 0 ? price!.Amount <= watch.TargetPrice ? WatchStatus.BelowTarget : WatchStatus.Waiting
-            : listings.All(listing => now - Later(listing.NotFoundSince, watch.CreatedAt) >= Listing.MissesAllowed) ? WatchStatus.NoLongerFound
+            : listings.All(listing => listing.IsLost(now)) ? WatchStatus.NoLongerFound
             : now - watch.CreatedAt >= PriceLasts ? WatchStatus.ChecksDelayed
             : WatchStatus.Waiting;
         return new WatchSummary(

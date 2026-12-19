@@ -1,0 +1,20 @@
+@switch (Status)
+{
+    case WatchStatus.BelowTarget:
+        <MudChip T="string" Variant="Variant.Text" Color="Color.Success" Icon="@Icons.Material.Outlined.Check">Below target</MudChip>
+        break;
+    case WatchStatus.ChecksDelayed:
+        <MudChip T="string" Variant="Variant.Text" Color="Color.Warning" Icon="@Icons.Material.Outlined.WarningAmber">Checks delayed</MudChip>
+        break;
+    case WatchStatus.NoLongerFound:
+        <MudChip T="string" Variant="Variant.Text" Color="Color.Error" Icon="@Icons.Material.Outlined.Close">No longer found</MudChip>
+        break;
+    default:
+        <MudChip T="string" Variant="Variant.Outlined" Color="Color.Default" Icon="@Icons.Material.Outlined.Schedule">Waiting</MudChip>
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public WatchStatus Status { get; set; }
+}

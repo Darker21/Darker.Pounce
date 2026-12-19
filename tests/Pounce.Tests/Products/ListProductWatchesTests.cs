@@ -167,6 +167,73 @@ public abstract class ListProductWatchesTests(ApiFactory factory, TestDatabase d
         Assert.Equal(HttpStatusCode.Forbidden, (await Client("person-1", "nobody").GetAsync("/api/product-watches", Stop)).StatusCode);
     }
 
+    [Fact]
+    public async Task One_watch_shows_its_best_price_each_day_and_every_shop()
+    {
+        var watch = Watch(_me, "Cans", target: 3);
+        var (amazon, scan) = (Link(watch, _amazon, packSize: 2), Link(watch, _scan));
+        var gone = Link(watch, _scan, missingDays: 3);
+        Price(amazon, hoursAgo: 96, 10, delivery: null);
+        Price(scan, hoursAgo: 96, 4, delivery: 0);
+        // Only Amazon was checked the next day, so Scan's price from the day before still counts.
+        Price(amazon, hoursAgo: 72, 10, delivery: 0);
+        // Two days without Scan is too long.
+        Price(amazon, hoursAgo: 48, 10, delivery: 0);
+        Price(amazon, hoursAgo: 0, 6, delivery: 0);
+        Link(Watch(_me, "Another"), _amazon);
+
+        var cans = await ShowAsync(watch.Id);
+
+        Assert.Equal(("Cans", 3m, WatchStatus.BelowTarget), (cans!.Summary.Name, cans.Summary.BestPrice!.Amount, cans.Summary.Status));
+        Assert.Equal([new(Day(96), 4, true), new(Day(72), 4, true), new(Day(48), 5, true), new(Day(0), 3, true)], cans.History);
+        Assert.Equal(
+            [("Amazon", amazon.ExternalId, 3m, false), ("Scan", scan.ExternalId, 4m, false), ("Scan", gone.ExternalId, null, true)],
+            cans.Shops.Select(shop => (shop.Shop, shop.Reference, shop.Price?.Amount, shop.NoLongerFound)));
+    }
+
+    [Fact]
+    public async Task One_watch_never_shows_prices_from_before_it_started()
+    {
+        var shared = Link(Watch(_other, "Secret plans"), _amazon);
+        Price(shared, hoursAgo: 72, 10, delivery: 0);
+        Price(shared, hoursAgo: 1, 12, delivery: 0);
+        var gone = Link(Watch(_other, "Also secret"), _scan, missingDays: 5);
+        var mine = Watch(_me, "Mine", daysAgo: 1);
+        Share(mine, shared);
+        Share(mine, gone);
+
+        var shown = await ShowAsync(mine.Id);
+
+        Assert.Equal(12, Assert.Single(shown!.History).Amount);
+        Assert.Equal((null, null, false), shown.Shops[1] is var scan ? (scan.Price, scan.CheckedAt, scan.NoLongerFound) : default);
+    }
+
+    [Fact]
+    public async Task Another_persons_watch_or_a_stopped_one_is_not_found()
+    {
+        var kettle = Watch(_me, "Kettle");
+        Link(kettle, _amazon);
+        var stopped = Watch(_me, "Stopped");
+        stopped.StoppedAt = Now;
+        Link(stopped, _scan);
+
+        Assert.NotNull(await ShowAsync(kettle.Id));
+        Assert.Null(await ShowAsync(kettle.Id, "person-2"));
+        Assert.Null(await ShowAsync(Guid.NewGuid()));
+        Assert.Null(await ShowAsync(stopped.Id));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client("person-1", "nobody").GetAsync($"/api/product-watches/{kettle.Id}", Stop)).StatusCode);
+    }
+
+    private static DateOnly Day(int hoursAgo) => DateOnly.FromDateTime(Now.AddHours(-hoursAgo).UtcDateTime);
+
+    private async Task<WatchDetails?> ShowAsync(Guid id, string person = "person-1")
+    {
+        await SaveAsync();
+        var response = await Client(person, "Member").GetAsync($"/api/product-watches/{id}", Stop);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        return await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<WatchDetails>(Stop);
+    }
+
     private ProductWatch Watch(User owner, string name, decimal target = 20, int daysAgo = 30) =>
         Add(new ProductWatch { OwnerId = owner.Id, Name = name, TargetPrice = target, CreatedAt = Now.AddDays(-daysAgo), ExpiresAt = Now.AddDays(60) });
 
@@ -202,14 +269,17 @@ public abstract class ListProductWatchesTests(ApiFactory factory, TestDatabase d
         return row;
     }
 
+    private async Task SaveAsync()
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        connected.AddRange(_rows);
+        await connected.SaveChangesAsync(Stop);
+        _rows.Clear();
+    }
+
     private async Task<List<WatchSummary>> ListAsync(string person = "person-1")
     {
-        await using (var connected = await database.ConnectAsync(Stop))
-        {
-            connected.AddRange(_rows);
-            await connected.SaveChangesAsync(Stop);
-            _rows.Clear();
-        }
+        await SaveAsync();
         return (await Client(person, "Member").GetFromJsonAsync<List<WatchSummary>>("/api/product-watches", Stop))!;
     }
 

@@ -13,6 +13,15 @@ public sealed record WatchSummary(Guid Id, string Name, string Shop, decimal Tar
 /// <param name="Amount">For one item.</param>
 public sealed record BestPrice(decimal Amount, bool IncludesDelivery);
 
+/// <param name="History">The best price on each day there was one, oldest first.</param>
+public sealed record WatchDetails(WatchSummary Summary, IReadOnlyList<DayPrice> History, IReadOnlyList<ShopPrice> Shops);
+
+public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDelivery);
+
+/// <param name="Reference">The product's ID at that shop, because a shop can be there twice.</param>
+/// <param name="Price">The newest one, however old.</param>
+public sealed record ShopPrice(string Shop, string Reference, BestPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound);
+
 [JsonConverter(typeof(JsonStringEnumConverter<WatchStatus>))]
 public enum WatchStatus { Waiting, BelowTarget, ChecksDelayed, NoLongerFound }
 
@@ -20,6 +29,9 @@ public interface IProductWatches
 {
     /// <returns>Everything this person watches, or null if Pounce couldn't be reached.</returns>
     Task<IReadOnlyList<WatchSummary>?> ListAsync();
+
+    /// <returns>The product, if they're watching it, and whether there was a clear answer.</returns>
+    Task<(WatchDetails? Watch, bool Answered)> ShowAsync(Guid id);
 
     /// <summary>Saves every product or none. Sending the same <paramref name="requestId"/> again never adds them twice.</summary>
     /// <returns>
@@ -39,21 +51,29 @@ public sealed class ProductWatches(HttpClient api) : IProductWatches
 {
     private sealed record Refusal(Dictionary<string, string[]>? Errors);
 
-    public async Task<IReadOnlyList<WatchSummary>?> ListAsync()
+    public async Task<IReadOnlyList<WatchSummary>?> ListAsync() => (await ReadAsync<List<WatchSummary>>("api/product-watches")).Found;
+
+    public Task<(WatchDetails? Watch, bool Answered)> ShowAsync(Guid id) => ReadAsync<WatchDetails>($"api/product-watches/{id}");
+
+    private async Task<(T? Found, bool Answered)> ReadAsync<T>(string address) where T : class
     {
         try
         {
-            return await api.GetFromJsonAsync<List<WatchSummary>>("api/product-watches");
+            return (await api.GetFromJsonAsync<T>(address), true);
+        }
+        catch (HttpRequestException missing) when (missing.StatusCode == HttpStatusCode.NotFound)
+        {
+            return (null, true);
         }
         catch (AccessTokenNotAvailableException expired)
         {
             // Their login ran out and couldn't be renewed, so they need to sign in again.
             expired.Redirect();
-            return null;
+            return (null, false);
         }
         catch (Exception problem) when (problem is HttpRequestException or JsonException)
         {
-            return null;
+            return (null, false);
         }
     }
 

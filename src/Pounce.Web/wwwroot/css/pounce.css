@@ -25,6 +25,7 @@
 }
 
 /* MudBlazor fixes these at 12px; our smallest text is 14px. */
+.pounce-chart text,
 .mud-input-helper-text,
 .mud-chip.mud-chip-size-small {
     font-size: .875rem;
@@ -54,6 +55,21 @@
 
 .pounce-strong {
     font-weight: 700;
+}
+
+/* The target line is dashed, so it doesn't rely on colour. */
+.pounce-chart .mud-chart-line:nth-of-type(2) {
+    stroke-dasharray: 6 6;
+}
+
+.pounce-shops > li + li {
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+summary.pounce-target {
+    display: list-item;
+    align-content: center;
+    cursor: pointer;
 }
 
 /* Read out by screen readers, but not shown. */

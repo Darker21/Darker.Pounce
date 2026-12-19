@@ -1,0 +1,178 @@
+@page "/products/{Id:guid}"
+@using MudBlazor.Charts
+@inject IProductWatches Watches
+
+<PageTitle>@(_watch?.Summary.Name ?? "Product") - Pounce</PageTitle>
+
+<MudLink Href="" Class="pounce-target" Underline="Underline.Always">Back to watch list</MudLink>
+<MudText Typo="Typo.h1" Class="mb-6 pounce-break">@(_watch?.Summary.Name ?? "Product")</MudText>
+
+<div role="alert">
+    @if (_failed)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">Pounce couldn’t load this product. Check your connection, then try again.</MudAlert>
+    }
+</div>
+@if (_failed)
+{
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="LoadAsync">Try again</MudButton>
+}
+else if (_loading)
+{
+    <p class="pounce-hidden" role="status">Loading the product</p>
+    <MudSkeleton Height="120px" />
+    <MudSkeleton Height="320px" />
+}
+else if (_watch is null)
+{
+    <MudText>You aren’t watching this product. You may have stopped, or the address may be wrong.</MudText>
+}
+else
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
+        <div class="d-flex flex-wrap align-center gap-4">
+            @if (_watch.Summary.BestPrice is { } best)
+            {
+                <MudText Typo="Typo.h2" HtmlTag="p" Class="pounce-price">@Money.Show(best.Amount)</MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.h2" HtmlTag="p">No price yet</MudText>
+            }
+            <StatusChip Status="_watch.Summary.Status" />
+        </div>
+        <MudText Class="mt-2">@Compared(_watch.Summary)</MudText>
+    </MudPaper>
+
+    <MudGrid Spacing="6">
+        <MudItem xs="12" md="8">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
+                <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Price history</MudText>
+                @if (_watch.History.Count < 2)
+                {
+                    <MudText>The chart appears once there are prices from two different days.</MudText>
+                }
+                else
+                {
+                    <MudText Class="mb-4">@Summarise(_watch.History)</MudText>
+                    @* The sentence above and the table below say the same thing in words. *@
+                    <div aria-hidden="true" class="pounce-chart">
+                        <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="_lines" ChartOptions="_chart" Width="100%" Height="280px" MatchBoundsToSize="true" />
+                    </div>
+                }
+                @if (_watch.History.Count > 0)
+                {
+                    <details>
+                        <summary class="pounce-target">Show every price</summary>
+                        <MudSimpleTable Outlined="true" Elevation="0">
+                            <thead><tr><th scope="col">Day</th><th scope="col">Best price</th></tr></thead>
+                            <tbody>
+                                @foreach (var day in _watch.History.Reverse())
+                                {
+                                    <tr>
+                                        <td>@Show(day.Day)</td>
+                                        <td><span class="pounce-price">@Money.Show(day.Amount)</span>@(day.IncludesDelivery ? "" : ", delivery not included")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </details>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
+                <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Shops checked</MudText>
+                <ul class="pounce-shops">
+                    @foreach (var shop in _watch.Shops)
+                    {
+                        <li class="d-flex justify-space-between gap-4 py-3">
+                            <div>
+                                @shop.Shop
+                                @if (_watch.Shops.Count(other => other.Shop == shop.Shop) > 1)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pounce-break">@shop.Reference</MudText>
+                                }
+                            </div>
+                            <div class="d-flex flex-column align-end">
+                                <div class="pounce-price pounce-strong">@(shop.Price is { } price ? Money.Show(price.Amount) : "No price yet")</div>
+                                @if (shop.Price?.IncludesDelivery == false)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">Delivery not included</MudText>
+                                }
+                                @if (shop.CheckedAt is { } when)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">@Show(DateOnly.FromDateTime(when.LocalDateTime))</MudText>
+                                }
+                                @if (shop.NoLongerFound)
+                                {
+                                    <StatusChip Status="WatchStatus.NoLongerFound" />
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private readonly TimeSeriesChartOptions _chart = new()
+    {
+        ChartPalette = ["var(--mud-palette-primary)", "var(--mud-palette-tertiary)"],
+        TimeLabelFormat = "d MMM",
+        TooltipTimeLabelFormat = "d MMMM",
+        YAxisToStringFunc = price => Money.Show((decimal)price),
+    };
+
+    private WatchDetails? _watch;
+    private List<ChartSeries<double>> _lines = [];
+    private bool _loading, _failed;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        (_loading, _failed) = (true, false);
+        (_watch, var answered) = await Watches.ShowAsync(Id);
+        (_loading, _failed) = (false, !answered);
+        if (_watch is not { History.Count: > 1 } watch) return;
+        (DateTime, double) Point(DayPrice day, decimal price) => (day.Day.ToDateTime(TimeOnly.MinValue), (double)price);
+        // More than four dates don't fit on a phone.
+        _chart.TimeLabelSpacing = TimeSpan.FromDays(Math.Max(1, (watch.History[^1].Day.DayNumber - watch.History[0].Day.DayNumber + 2) / 3));
+        _lines =
+        [
+            new() { Name = "Best price", Data = watch.History.Select(day => Point(day, day.Amount)).ToList() },
+            new() { Name = "Your target", Data = new[] { watch.History[0], watch.History[^1] }.Select(day => Point(day, watch.Summary.TargetPrice)).ToList() },
+        ];
+    }
+
+    private static string Compared(WatchSummary watch)
+    {
+        var target = $"Your target is {Money.Show(watch.TargetPrice)}.";
+        if (watch.BestPrice is not { } best) return $"{target} The first price can take up to a day.";
+        var delivery = best.IncludesDelivery ? "" : ", delivery not included";
+        var gap = best.Amount - watch.TargetPrice;
+        return $"At {watch.Shop}{delivery}. {target} " + gap switch
+        {
+            0 => "That’s exactly this price.",
+            < 0 => $"This is {Money.Show(-gap)} below it.",
+            _ => $"This is {Money.Show(gap)} above it.",
+        };
+    }
+
+    private static string Summarise(IReadOnlyList<DayPrice> days)
+    {
+        var (low, high) = (days.Min(day => day.Amount), days.Max(day => day.Amount));
+        var since = $"{Show(days[0].Day)} to {Show(days[^1].Day)}";
+        return low == high
+            ? $"The best price stayed at {Money.Show(low)} from {since}."
+            : $"From {since}, the best price was between {Money.Show(low)} and {Money.Show(high)}.";
+    }
+
+    private static string Show(DateOnly day) => day.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
+}
