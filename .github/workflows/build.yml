@@ -52,13 +52,13 @@ jobs:
         run: >-
           dotnet test --solution Pounce.slnx --no-build --results-directory artifacts/coverage
           --coverage --coverage-output-format cobertura
-      - name: Check tests cover at least 80% of lines in every project
+      - name: Check tests cover at least 90% of lines in every project
         run: |
           dotnet tool restore
           dotnet reportgenerator "-reports:artifacts/coverage/*.cobertura.xml" -targetdir:artifacts/coverage/report \
             "-reporttypes:MarkdownSummaryGithub;JsonSummary" "-assemblyfilters:+Pounce.*;-*.Tests"
           cat artifacts/coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
-          bash .github/check-coverage.sh artifacts/coverage/report 80
+          bash .github/check-coverage.sh artifacts/coverage/report 90
 
   package:
     name: Package

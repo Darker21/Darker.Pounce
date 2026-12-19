@@ -111,7 +111,7 @@ npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
 
 The first deployment of `PounceData` needs `--parameters PounceData:AlertEmail=<address>` for spending alerts. Never commit the address. Create accounts with `deploy/add-user.ps1`, which emails a real person, so ask first.
 
-The Build workflow runs these checks on every pull request, and needs tests to cover at least 80% of lines in every project under `src`. The Deploy workflow changes AWS, so ask before starting it with "deploy". It needs two GitHub secrets: `AWS_DEPLOY_ROLE`, from `deploy/github-role.yaml`, and `ALERT_EMAIL`.
+The Build workflow runs these checks on every pull request, and needs tests to cover at least 90% of lines in every project under `src`. The Deploy workflow changes AWS, so ask before starting it with "deploy". It needs two GitHub secrets: `AWS_DEPLOY_ROLE`, from `deploy/github-role.yaml`, and `ALERT_EMAIL`.
 
 - `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
 - `src/Pounce.Api`: the API, for Lambda or a container.
