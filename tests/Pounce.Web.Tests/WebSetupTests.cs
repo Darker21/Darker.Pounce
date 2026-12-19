@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Pounce.Web.Alerts;
 using Pounce.Web.Login;
 using Pounce.Web.Products;
 
@@ -52,8 +53,10 @@ public class WebSetupTests : WebTest
         await Services.GetRequiredService<IProductWatches>().AddAsync(Guid.NewGuid(), []);
         await Services.GetRequiredService<IProductWatches>().ListAsync();
         await Services.GetRequiredService<IProductWatches>().StopAsync(Guid.Empty);
+        await Services.GetRequiredService<IAlertService>().ListAsync();
+        await Services.GetRequiredService<IAlertService>().ReadAllAsync(DateTimeOffset.UnixEpoch);
 
-        Assert.Equal([api + "me", api + "products/search", api + "product-watches", api + "product-watches", api + $"product-watches/{Guid.Empty}"], _sent.Requests.Select(request => request.Address));
+        Assert.Equal([api + "me", api + "products/search", api + "product-watches", api + "product-watches", api + $"product-watches/{Guid.Empty}", api + "alerts", api + "alerts/read-all"], _sent.Requests.Select(request => request.Address));
         Assert.All(_sent.Requests, request => Assert.Equal("Bearer made-up-token", request.Token));
     }
 
@@ -61,6 +64,7 @@ public class WebSetupTests : WebTest
     [InlineData(nameof(IAccountService))]
     [InlineData(nameof(IProductSearch))]
     [InlineData(nameof(IProductWatches))]
+    [InlineData(nameof(IAlertService))]
     public async Task Token_never_goes_anywhere_else(string client)
     {
         SetUp(new SiteSettings(Login));

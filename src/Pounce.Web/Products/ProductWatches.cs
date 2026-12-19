@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 
@@ -55,31 +54,9 @@ public sealed class ProductWatches(HttpClient api) : IProductWatches
 {
     private sealed record Refusal(Dictionary<string, string[]>? Errors);
 
-    public async Task<IReadOnlyList<WatchSummary>?> ListAsync() => (await ReadAsync<List<WatchSummary>>("api/product-watches")).Found;
+    public async Task<IReadOnlyList<WatchSummary>?> ListAsync() => (await api.TryReadAsync<List<WatchSummary>>("api/product-watches")).Found;
 
-    public Task<(WatchDetails? Watch, bool Answered)> ShowAsync(Guid id) => ReadAsync<WatchDetails>($"api/product-watches/{id}");
-
-    private async Task<(T? Found, bool Answered)> ReadAsync<T>(string address) where T : class
-    {
-        try
-        {
-            return (await api.GetFromJsonAsync<T>(address), true);
-        }
-        catch (HttpRequestException missing) when (missing.StatusCode == HttpStatusCode.NotFound)
-        {
-            return (null, true);
-        }
-        catch (AccessTokenNotAvailableException expired)
-        {
-            // Their login ran out and couldn't be renewed, so they need to sign in again.
-            expired.Redirect();
-            return (null, false);
-        }
-        catch (Exception problem) when (problem is HttpRequestException or JsonException)
-        {
-            return (null, false);
-        }
-    }
+    public Task<(WatchDetails? Watch, bool Answered)> ShowAsync(Guid id) => api.TryReadAsync<WatchDetails>($"api/product-watches/{id}");
 
     public async Task<IReadOnlyDictionary<string, string[]>?> AddAsync(Guid requestId, IReadOnlyList<ProductDraft> products)
     {
@@ -115,39 +92,19 @@ public sealed class ProductWatches(HttpClient api) : IProductWatches
 
     // If it isn't there, they've already stopped it somewhere else.
     public async Task<bool> StopAsync(Guid id) =>
-        await SendAsync(HttpMethod.Delete, $"api/product-watches/{id}") is HttpStatusCode.NoContent or HttpStatusCode.NotFound;
+        await api.TrySendAsync(HttpMethod.Delete, $"api/product-watches/{id}") is HttpStatusCode.NoContent or HttpStatusCode.NotFound;
 
-    public async Task<bool?> UndoStopAsync(Guid id) => await SendAsync(HttpMethod.Post, $"api/product-watches/{id}/undo-stop") switch
+    public async Task<bool?> UndoStopAsync(Guid id) => await api.TrySendAsync(HttpMethod.Post, $"api/product-watches/{id}/undo-stop") switch
     {
         HttpStatusCode.NoContent => true,
         HttpStatusCode.NotFound or HttpStatusCode.Conflict => false,
         _ => null,
     };
 
-    public async Task<bool?> RenewAsync(Guid id) => await SendAsync(HttpMethod.Post, $"api/product-watches/{id}/renew") switch
+    public async Task<bool?> RenewAsync(Guid id) => await api.TrySendAsync(HttpMethod.Post, $"api/product-watches/{id}/renew") switch
     {
         HttpStatusCode.NoContent => true,
         HttpStatusCode.NotFound => false,
         _ => null,
     };
-
-    private async Task<HttpStatusCode?> SendAsync(HttpMethod method, string address)
-    {
-        try
-        {
-            using var request = new HttpRequestMessage(method, address);
-            using var response = await api.SendAsync(request);
-            return response.StatusCode;
-        }
-        catch (AccessTokenNotAvailableException expired)
-        {
-            // Their login ran out and couldn't be renewed, so they need to sign in again.
-            expired.Redirect();
-            return null;
-        }
-        catch (HttpRequestException)
-        {
-            return null;
-        }
-    }
 }

@@ -410,8 +410,8 @@ SES starts in a sandbox that sends only to verified addresses. That is enough fo
 Every alert is saved and shown on the site, whether or not it's also sent by email or Discord. A missed message then never loses anything.
 
 - A bell in the top bar shows how many are unread, in a way screen readers announce too.
-- It lists the latest alerts, newest first, and each one opens the product it's about.
-- Opening an alert marks it as read, and “Mark all as read” clears the count. This is saved to the account, so it's the same on every device.
+- It lists the 10 latest alerts, newest first, and each one opens the product it's about. Alerts for a stopped product are hidden, and come back if stopping is undone.
+- Opening an alert marks it as read, and “Mark all as read” clears the count. This is saved to the account, so it's the same on every device. An alert that arrived after the list was shown stays unread.
 - People only ever see their own alerts. Owners also see system alerts, such as a failing source or a budget warning.
 - The count refreshes when a page opens, not live.
 
@@ -587,7 +587,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 5. Alerts
 
 - [x] Add the target-price rule and alert records
-- [ ] Add the notification tray
+- [x] Add the notification tray
 - [ ] Alert people when a listing disappears, or only the Owner if its source looks broken
 - [ ] Publish to SNS, with retry for unsent alerts
 - [ ] Add the email channel through SES

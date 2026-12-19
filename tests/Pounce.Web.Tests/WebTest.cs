@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using Pounce.Web.Alerts;
 using Pounce.Web.Login;
 using Pounce.Web.Products;
 
@@ -65,11 +66,40 @@ public sealed class FakeWatches : IProductWatches
     }
 }
 
+public sealed class FakeAlerts : IAlertService
+{
+    public AlertList? Answer { get; set; } = new(0, []);
+    public bool CanRead { get; set; } = true;
+    public List<string> Calls { get; } = [];
+
+    public Task<AlertList?> ListAsync()
+    {
+        Calls.Add("list");
+        return Task.FromResult(Answer);
+    }
+
+    public Task<bool> ReadAsync(Guid id) => MarkAsync($"read {id}", alert => alert.Id == id);
+
+    public Task<bool> ReadAllAsync(DateTimeOffset upTo) => MarkAsync($"read up to {upTo:d MMMM}", alert => alert.CreatedAt <= upTo);
+
+    private async Task<bool> MarkAsync(string call, Func<AlertSummary, bool> chosen)
+    {
+        // Slow enough that anything not waiting for it would show the old count.
+        await Task.Delay(20);
+        Calls.Add(call);
+        if (!CanRead) return false;
+        var alerts = Answer!.Latest.Select(alert => alert with { Read = alert.Read || chosen(alert) }).ToList();
+        Answer = new(alerts.Count(alert => !alert.Read), alerts);
+        return true;
+    }
+}
+
 /// <summary>Sets up what every component needs. Nothing here reaches a browser, the API or a login provider.</summary>
 public abstract class WebTest : BunitContext
 {
     protected FakeAccounts Accounts { get; } = new();
     protected FakeWatches Watches { get; } = new();
+    protected FakeAlerts Alerts { get; } = new();
 
     protected BunitNavigationManager Navigation => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
 
@@ -79,6 +109,7 @@ public abstract class WebTest : BunitContext
         Services.AddMudServices();
         Services.AddSingleton<IAccountService>(Accounts);
         Services.AddSingleton<IProductWatches>(Watches);
+        Services.AddSingleton<IAlertService>(Alerts);
     }
 
     /// <summary>What the browser tab would say.</summary>
