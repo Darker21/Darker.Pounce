@@ -6,7 +6,7 @@ Agreed with Jacob on 18 December 2026. This copy is the one to keep up to date. 
 
 Pounce is a private web app that watches product prices across UK shops and alerts its user when something is worth buying. It runs serverless on AWS first, then moves to a home lab.
 
-**Reliable price data is the biggest risk.** The [source test](findings/price-sources.md) found good Amazon prices through Canopy, but no reliable source yet for other UK shops.
+**Reliable price data is the biggest risk.** The [source test](findings/price-sources.md) found good Amazon prices through Canopy, but no reliable source for other UK shops. Version one therefore covers Amazon UK, with other shops' prices typed in.
 
 | Area | Choice |
 | --- | --- |
@@ -26,7 +26,7 @@ Version one serves one user and proves the whole loop: add products, check price
 
 | Area | In version one | Later |
 | --- | --- | --- |
-| Price sources | Canopy for Amazon and Awin feeds for other shops, both subject to the checks below, plus manual entry | More sources and shops |
+| Price sources | Canopy for Amazon UK, plus manual entry for other shops | More sources and shops |
 | Price rules | Below a target price, per item and including delivery | Lowest in N days; percentage below usual price |
 | Adding products | Add several in one request; block duplicates | Duplicate a row to copy its settings |
 | Watch length | 90-day default, 180-day maximum, “I bought it” button | Expiry reminders; limit on active watches per user |
@@ -126,7 +126,7 @@ Pounce uses standard EF Core 10 with the AWS DSQL connector, not the AWS EF Core
 
 ## Price sources
 
-A **shop** is where you would buy, such as Currys. A **price source** supplies the price, such as Canopy or an Awin feed. One source can cover many shops, and a shop can change source without anyone editing their watches.
+A **shop** is where you would buy, such as Currys. A **price source** supplies the price, such as Canopy. One source can cover many shops, and a shop can change source without anyone editing their watches.
 
 ### Interfaces
 
@@ -166,10 +166,9 @@ Chosen on 18 December 2026 after the [source test](findings/price-sources.md).
 | Source | Covers | Cost | Before using it |
 | --- | --- | --- | --- |
 | Canopy | Amazon UK | 100 free requests a month, then $0.01 each; about $2 a month for 10 products checked daily | Agreed on 19 December 2026 |
-| Awin feeds | UK shops that approve us | Free to join | Agreed on 19 December 2026. Needs a feed key and a list of the shops that approved us |
 | Manual entry | Anything | Free | Nothing |
 
-The Owner confirmed on 19 December 2026 that both can be used. Awin hasn't been tested yet. If it isn't possible, eBay is the fallback.
+On 19 December 2026 the Owner decided to go ahead with Canopy only, and to look at sources for other shops later.
 
 Canopy's price is the cheapest new offer, including delivery. Used offers are ignored. If nobody is selling it new, the check fails rather than counting as "not found", because the product still exists. It stays within the free 100 requests a month until pay as you go is turned on, and it's left out when there's no key.
 
@@ -179,7 +178,8 @@ Sources not chosen:
 
 | Source | Why |
 | --- | --- |
-| eBay Browse API | Fallback. Live access needs approval and contracts, its licence may not allow price history, and a listing disappears when that seller's offer ends |
+| Awin feeds | Not a good fit for a private price tracker, so it was dropped on 19 December 2026. Each shop must also approve us |
+| eBay Browse API | Live access needs approval and contracts, its licence may not allow price history, and a listing disappears when that seller's offer ends |
 | SerpApi (Google Shopping) | Half of its searches returned mostly unrelated products, and daily checks need a $25 a month plan |
 | Keepa | Reported at about €49 a month plus VAT, which is over budget |
 | Amazon Creators API | Needs 10 qualifying sales in the last 30 days |
@@ -295,7 +295,7 @@ The next check is set before the price is requested, so two rounds at once can't
 
 | Limit | Purpose | Suggested start |
 | --- | --- | --- |
-| Checks per listing | Stops one item being checked too often | Canopy 1 a day; Awin 1 a day |
+| Checks per listing | Stops one item being checked too often | Canopy 1 a day |
 | Requests per source | Protects free or quota-based sources | Canopy 100 a month on the free plan; 1,000 a month (about $9) if pay as you go is turned on |
 | Money in total | Caps the bill | £10 a month |
 
@@ -482,14 +482,13 @@ Two risks could change the design, and both can be tested cheaply before the mai
 | Risk | Why it matters | What to do |
 | --- | --- | --- |
 | Canopy may not have Amazon's permission, or may not allow stored prices | Its site and terms mention neither, and the design needs a licensed source with price history | Agreed on 19 December 2026. If Canopy's position changes, turn it off by removing its key |
-| No tested source covers other UK shops | Without one, version one only compares Amazon prices and manual entries | Apply to Awin now, with eBay as the fallback |
+| No tested source covers other UK shops | Without one, version one only compares Amazon prices and manual entries | Accepted for version one. Finding another source is in the backlog |
 | DSQL needs hand-written migrations and custom setup | A mistake, or an EF Core upgrade, could break deployments | Run the migrations against DSQL before each release, and recheck the setup on every upgrade |
 | DSQL migrations aren’t atomic | Each schema change commits separately, so a failure can leave one half applied | Keep migrations small and make every statement safe to run again |
 | Scope keeps growing | Version one is already sizeable | New ideas go to the backlog unless version one can’t work without them |
 
 ### Still to decide
 
-- [ ] Which shops should version one support? This depends on which ones approve us through Awin.
 - [ ] Should undo move to milestone 4? Watches can be deleted there, and destinations in milestone 5, but undo arrives in milestone 6. Suggested: yes.
 - [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch? Suggested: their own.
 - [ ] What happens when someone adds a listing again after deleting its watch: do the old settings or the new ones win? Suggested: the new settings, with the old price history.
@@ -503,7 +502,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 1. Prove the risks
 
 - [x] Test candidate price sources with 10 real products, and record coverage, cost and terms
-- [ ] Choose the two sources for version one: Canopy and Awin chosen and agreed, but Awin hasn't been tested
+- [x] Choose the sources for version one: Canopy and manual entry
 - [x] Test the DSQL adapter on .NET 10: foreign keys, a second migration and a 90-day-low query
 - [x] Run the same model against PostgreSQL in Docker
 
@@ -528,7 +527,6 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Work out price per item, including pack size and delivery
 - [x] Add checks-per-listing and request limits
 - [x] Add the budget check around every paid request, with a pause at 100%
-- [ ] Add the second source
 
 **Done when** prices are recorded daily for a week without going over budget.
 
@@ -579,6 +577,7 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 
 ### Backlog
 
+- [ ] Find and add a price source for shops other than Amazon
 - [ ] Rules for lowest in N days and percentage below usual price
 - [ ] Slow paid checks at 80%, and estimate cost when adding a watch
 - [ ] Spend chart and forecast
