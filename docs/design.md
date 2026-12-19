@@ -251,7 +251,21 @@ A user can’t watch the same listing twice. The check compares source, shop and
 
 - It runs when a match is confirmed, within the unsaved table, in the API, and as a unique index in the database.
 - The message names only the user’s own watch and links to it. If that watch is paused or expired, the user can resume it.
-- Price history is shown from the day that user started watching, so it never hints that someone else already was.
+- Prices are shown from the moment that user started watching, so they never hint that someone else already was. If the listing was already being checked, the first price can take up to a day.
+
+### The watch list
+
+Each product shows its best price, how that differs from the check before, and one status:
+
+| Status | When |
+| --- | --- |
+| Below target | The best price is at or below the target |
+| Waiting | It isn't, or there's no price yet |
+| Checks delayed | No shop has given a price for a day and a half. It could be a limit or a failure, because the reason isn't stored yet |
+| No longer found | Every shop has lost it |
+
+- A price older than a day and a half is only used if no shop has a newer one, and never counts as below target.
+- The change is “Unknown” if a shop has only one price, or if the delivery cost has only just become known.
 
 ### Watch length
 
@@ -535,11 +549,12 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 4. Adding and managing watches
 
 - [x] Build search and match confirmation
-- [x] Build the “Add products” page, dialog and table. It isn't linked from the watch list until products can be saved
+- [x] Build the “Add products” page, dialog and table
 - [x] Add the batch endpoint, with validation and repeat protection
 - [ ] Block duplicates in the form, API and database: done, except linking to the existing watch or resuming it
 - [ ] Apply shop group rules, with groups loaded from configuration
-- [ ] Build the watch list and detail page with price history, showing listings no longer found
+- [x] Build the watch list
+- [ ] Build the detail page with price history, showing listings no longer found
 - [ ] Add expiry, renewal and “I bought it”
 
 **Done when** several products can be added, viewed and stopped from the site.

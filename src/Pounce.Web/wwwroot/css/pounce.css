@@ -56,6 +56,16 @@
     font-weight: 700;
 }
 
+/* Read out by screen readers, but not shown. */
+.pounce-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 /* Makes a link on its own, or an icon button, a 44px target. */
 .pounce-target,
 .mud-button-root.mud-icon-button.pounce-target {
@@ -63,6 +73,13 @@
     align-items: center;
     min-width: 44px;
     min-height: 44px;
+}
+
+/* On phones each table cell has its label beside it. Wrap the value, never the label. */
+@media (max-width: 599.98px) {
+    .mud-sm-table .mud-table-body .mud-table-cell::before {
+        flex-shrink: 0;
+    }
 }
 
 /* Dialogs fill the screen on phones. */

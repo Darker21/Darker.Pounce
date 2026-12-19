@@ -187,7 +187,9 @@ Pounce meets **WCAG 2.2 level AA** in light and dark mode. A page that doesn't i
 | Waiting | `Default`, with `Variant.Outlined` | Clock |
 | 1 shop to match | `Info` | Link |
 | Checks paused | `Warning` | Triangle |
+| Checks delayed, when the reason isn't known | `Warning` | Triangle |
 | Check failed | `Error` | Cross |
+| No longer found | `Error` | Cross |
 
 "Waiting" is normal, so it stays neutral. Don't turn it yellow.
 

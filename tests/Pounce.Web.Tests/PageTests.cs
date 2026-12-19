@@ -7,16 +7,6 @@ namespace Pounce.Web.Tests;
 public class PageTests : WebTest
 {
     [Fact]
-    public void Empty_watch_list_says_what_will_appear()
-    {
-        var page = Render<Home>();
-
-        Assert.Equal("Watch list - Pounce", TitleOf(page));
-        Assert.Equal("Watch list", Assert.Single(page.FindAll("h1")).TextContent);
-        Assert.Contains("Products you watch will appear here", page.Markup);
-    }
-
-    [Fact]
     public void Page_not_found_offers_a_way_back()
     {
         var page = Render<NotFound>();

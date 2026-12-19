@@ -50,8 +50,9 @@ public class WebSetupTests : WebTest
         await Services.GetRequiredService<IAccountService>().GetAsync();
         await Services.GetRequiredService<IProductSearch>().SearchAsync("kettle");
         await Services.GetRequiredService<IProductWatches>().AddAsync(Guid.NewGuid(), []);
+        await Services.GetRequiredService<IProductWatches>().ListAsync();
 
-        Assert.Equal([api + "me", api + "products/search", api + "product-watches"], _sent.Requests.Select(request => request.Address));
+        Assert.Equal([api + "me", api + "products/search", api + "product-watches", api + "product-watches"], _sent.Requests.Select(request => request.Address));
         Assert.All(_sent.Requests, request => Assert.Equal("Bearer made-up-token", request.Token));
     }
 
