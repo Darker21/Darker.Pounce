@@ -44,6 +44,7 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
             (Now, 249.99m, "GBP", (decimal?)0, (bool?)true, Condition.New, "Currys"),
             (point.CheckedAt, point.Price, point.Currency, point.Delivery, point.InStock, point.Condition, point.Seller));
         Assert.Equal(Now, saved.LastCheckedAt);
+        Assert.Equal(Now, saved.LastFoundAt);
         Assert.Equal(Now.AddMinutes(-5).AddDays(1), saved.NextCheckAt);
     }
 
@@ -102,6 +103,55 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Missing_listing_is_checked_weekly_after_three_days_and_daily_once_it_is_back()
+    {
+        var id = await AddAsync("1", due: Now);
+        PriceResult answer = new PriceResult.NotFound();
+        var source = new FakePriceSource("test", (_, _) => Task.FromResult(answer));
+
+        // Rounds start a little early or late, and that mustn't add or remove a day.
+        Assert.Equal(Now.AddDays(1), await CheckOnAsync(day: 0, secondsLate: 60));
+        Assert.Equal(Now.AddDays(2), await CheckOnAsync(day: 1));
+        Assert.Equal(Now.AddDays(3), await CheckOnAsync(day: 2, secondsLate: 60));
+        Assert.Equal(Now.AddDays(10), await CheckOnAsync(day: 3));
+        Assert.Equal(Now.AddDays(17), await CheckOnAsync(day: 10));
+        // A failure says nothing either way.
+        answer = new PriceResult.Failed("Closed");
+        Assert.Equal(Now.AddDays(24), await CheckOnAsync(day: 17));
+
+        answer = Price;
+        Assert.Equal(Now.AddDays(25), await CheckOnAsync(day: 24));
+        var (back, prices) = await ReadAsync(id);
+        Assert.Null(back.NotFoundSince);
+        Assert.Equal(Now.AddDays(24), back.LastFoundAt);
+        Assert.Single(prices);
+
+        async Task<DateTimeOffset?> CheckOnAsync(int day, int secondsLate = 0)
+        {
+            await Job(database, Now.AddDays(day).AddSeconds(secondsLate), source).RunAsync(Stop);
+            return (await ReadAsync(id)).Listing.NextCheckAt;
+        }
+    }
+
+    [Fact]
+    public async Task Days_when_the_source_was_failing_do_not_count_as_missing()
+    {
+        var id = await AddAsync("1", due: Now);
+        PriceResult answer = Price;
+        var source = new FakePriceSource("test", (_, _) => Task.FromResult(answer));
+        await Job(database, Now, source).RunAsync(Stop);
+
+        answer = new PriceResult.RateLimited();
+        for (var day = 1; day <= 5; day++) await Job(database, Now.AddDays(day), source).RunAsync(Stop);
+        answer = new PriceResult.NotFound();
+        await Job(database, Now.AddDays(6), source).RunAsync(Stop);
+
+        var (listing, _) = await ReadAsync(id);
+        Assert.Equal(Now.AddDays(7), listing.NextCheckAt);
+        Assert.Equal((Now, Now.AddDays(6)), (listing.LastFoundAt, listing.NotFoundSince));
+    }
+
+    [Fact]
     public async Task Price_that_cannot_be_saved_does_not_stop_the_round()
     {
         var bad = await AddAsync("bad", due: Now.AddMinutes(-1));
@@ -134,8 +184,10 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
         Assert.Single(source.Asked);
     }
 
-    private static PriceCheckJob Job(IPounceDatabase database, params IPriceSource[] sources) =>
-        new(new PriceSources(sources, NullLogger<PriceSources>.Instance), database, new StoppedClock(), NullLogger<PriceCheckJob>.Instance);
+    private static PriceCheckJob Job(IPounceDatabase database, IPriceSource source) => Job(database, Now, source);
+
+    private static PriceCheckJob Job(IPounceDatabase database, DateTimeOffset now, IPriceSource source) =>
+        new(new PriceSources([source], NullLogger<PriceSources>.Instance), database, new StoppedClock(now), NullLogger<PriceCheckJob>.Instance);
 
     private Task RunAsync(IPriceSource source) => Job(database, source).RunAsync(Stop);
 
@@ -158,9 +210,9 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
         return (await connected.Listings.SingleAsync(l => l.Id == id, Stop), await connected.PricePoints.Where(p => p.ListingId == id).ToListAsync(Stop));
     }
 
-    private sealed class StoppedClock : TimeProvider
+    private sealed class StoppedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }
 
@@ -187,11 +239,13 @@ public class PriceCheckRoundTests
     }
 
     [Theory]
-    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:00Z", "2026-12-19T09:00Z")]
-    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:14Z", "2026-12-19T09:00Z")]
-    [InlineData("2026-12-18T09:00Z", "2026-12-21T10:00Z", "2026-12-22T09:00Z")]
-    public void Next_check_keeps_to_the_same_time_of_day(string due, string now, string expected) =>
-        Assert.Equal(At(expected), PriceCheckJob.NextCheck(At(due), At(now)));
+    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:00Z", 1, "2026-12-19T09:00Z")]
+    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:14Z", 1, "2026-12-19T09:00Z")]
+    [InlineData("2026-12-18T09:00Z", "2026-12-21T10:00Z", 1, "2026-12-22T09:00Z")]
+    [InlineData("2026-12-18T09:00Z", "2026-12-18T09:14Z", 7, "2026-12-25T09:00Z")]
+    [InlineData("2026-12-18T09:00Z", "2026-12-21T10:00Z", 7, "2026-12-28T09:00Z")]
+    public void Next_check_keeps_to_the_same_time_of_day(string due, string now, int days, string expected) =>
+        Assert.Equal(At(expected), PriceCheckJob.NextCheck(At(due), At(now), TimeSpan.FromDays(days)));
 
     private static DateTimeOffset At(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
 

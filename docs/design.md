@@ -199,7 +199,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `ProductWatch` | `OwnerId`, name, target price, checks per day, expires at, status | Blank checks means use the group defaults |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
-| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, failed checks in a row, no longer found since | Unique on source, shop and external ID |
+| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
 | `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing |
 | `PricePoint` | Listing, time, price, currency, delivery, stock, condition, seller | Blank delivery or stock means unknown |
 | `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | One for the platform, one per paid source |
@@ -324,10 +324,11 @@ The Owner gets an alert at 80% and at 100%. Other users see only that paid check
 
 ### When a listing disappears
 
-- After three “not found” results in a row, Pounce stops checking the listing and keeps its history. Rate limits and other failures don't count.
-- Each person watching it gets one alert. It says whether their other shops are still being checked, or that none are. It never hints that anyone else is watching.
+- A listing can be “not found” for three days before anything changes. Rate limits and other failures don't count.
+- After that, Pounce checks it weekly instead of daily and keeps its history. It's never given up on while someone watches it, so if it comes back, or its source was broken, daily checks carry on by themselves. That can take up to a week.
+- Each person watching it gets one alert. It says whether their other shops are still being checked daily, or that none are. It never hints that anyone else is watching.
 - The site shows “No longer found” in words, with a “Find another match” button.
-- If most of a source's listings aren't found in the same round, the source is probably broken. Those results don't count, checks carry on, and only the Owner is alerted.
+- If more than half of a source's listings checked in the last day weren't found, and there are at least three, the source is probably broken. Only the Owner is alerted. This compares a day rather than a round, because a round often has a single listing.
 
 ## Alerts
 
@@ -505,8 +506,8 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 3. Price checking
 
 - [ ] Add the source interfaces, the first source and manual entry: the interfaces and manual entry are done, and Canopy is waiting for its answers
-- [ ] Add listings, prices and the scheduled check: built and tested, and the next deployment creates the tables
-- [ ] Stop checking listings that disappear, and spot a broken source
+- [x] Add listings, prices and the scheduled check
+- [x] Check listings that disappear less often
 - [ ] Work out price per item, including pack size and delivery
 - [ ] Add checks-per-listing and request limits
 - [ ] Add the budget check around every paid request, with a pause at 100%
@@ -530,7 +531,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 - [ ] Add the target-price rule and alert records
 - [ ] Add the notification tray
-- [ ] Alert people when a listing disappears
+- [ ] Alert people when a listing disappears, or only the Owner if its source looks broken
 - [ ] Publish to SNS, with retry for unsent alerts
 - [ ] Add the email channel through SES
 - [ ] Add “Connect Discord” and its channel

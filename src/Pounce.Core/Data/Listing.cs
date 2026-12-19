@@ -21,4 +21,10 @@ public sealed class Listing
 
     /// <summary>When its source last gave a clear answer, so a failed check doesn't count.</summary>
     public DateTimeOffset? LastCheckedAt { get; set; }
+
+    /// <summary>When its source last gave a price for it.</summary>
+    public DateTimeOffset? LastFoundAt { get; set; }
+
+    /// <summary>When its source first said it wasn't there. Blank again once it's found. A failed check doesn't change it.</summary>
+    public DateTimeOffset? NotFoundSince { get; set; }
 }

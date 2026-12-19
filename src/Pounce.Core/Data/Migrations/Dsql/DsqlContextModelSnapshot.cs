@@ -43,9 +43,17 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_checked_at");
 
+                    b.Property<DateTimeOffset?>("LastFoundAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_found_at");
+
                     b.Property<DateTimeOffset?>("NextCheckAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_check_at");
+
+                    b.Property<DateTimeOffset?>("NotFoundSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("not_found_since");
 
                     b.Property<string>("PartNumber")
                         .HasColumnType("text")
