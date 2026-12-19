@@ -16,12 +16,7 @@ public sealed class Stacks : IDisposable
 
     public Stacks()
     {
-        foreach (var folder in new[] { "api", "price-checker", "database-setup", "web/wwwroot" })
-        {
-            var path = Directory.CreateDirectory(Path.Combine(_folder, folder)).FullName;
-            File.WriteAllText(Path.Combine(path, "placeholder.txt"), folder);
-        }
-        File.WriteAllText(Path.Combine(_folder, "web/wwwroot", "index.html"), "<script type=\"importmap\">{\r\n}</script>");
+        Publish(_folder, "<script type=\"importmap\">{\r\n}</script>");
         var app = new App();
         var environment = new Amazon.CDK.Environment { Account = "111111111111", Region = "eu-west-2" };
         var data = new DataStack(app, "Data", new StackProps { Env = environment });
@@ -33,6 +28,17 @@ public sealed class Stacks : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    /// <summary>Stands in for the published files the stacks include.</summary>
+    public static void Publish(string to, string page)
+    {
+        foreach (var folder in new[] { "api", "price-checker", "database-setup", "web/wwwroot" })
+        {
+            var path = Directory.CreateDirectory(Path.Combine(to, folder)).FullName;
+            File.WriteAllText(Path.Combine(path, "placeholder.txt"), folder);
+        }
+        File.WriteAllText(Path.Combine(to, "web/wwwroot", "index.html"), page);
+    }
+
     /// <summary>The properties of every resource of one type.</summary>
     public static List<JsonNode> Find(Template template, string type) =>
         JsonSerializer.SerializeToNode(template.ToJSON())!["Resources"]!.AsObject()
@@ -41,6 +47,28 @@ public sealed class Stacks : IDisposable
 
 public class StackTests(Stacks stacks) : IClassFixture<Stacks>
 {
+    [Fact]
+    public void Page_that_the_security_policy_cannot_cover_is_not_deployed()
+    {
+        var folder = Directory.CreateTempSubdirectory("pounce-stacks").FullName;
+        try
+        {
+            Stacks.Publish(folder, "<p>No import map</p>");
+            var app = new App();
+            var environment = new Amazon.CDK.Environment { Account = "111111111111", Region = "eu-west-2" };
+            var data = new DataStack(app, "Data", new StackProps { Env = environment });
+
+            var problem = Assert.Throws<InvalidOperationException>(() =>
+                new AppStack(app, "App", new AppStackProps { Env = environment, Data = data, PublishFolder = folder }));
+
+            Assert.Contains("import map", problem.Message);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void People_cannot_sign_themselves_up()
     {

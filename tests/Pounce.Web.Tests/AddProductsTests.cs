@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using Pounce.Web.Layout;
 using Pounce.Web.Pages;
 using Pounce.Web.Products;
 
@@ -244,6 +246,55 @@ public class AddProductsTests : WebTest
     {
         Assert.Null(await Ask(new FakeApi(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)))));
         Assert.Null(await Ask(new FakeApi(_ => throw new HttpRequestException("offline"))));
+    }
+
+    [Fact]
+    public async Task Expired_login_goes_back_to_sign_in()
+    {
+        var expired = new AccessTokenResult(AccessTokenResultStatus.RequiresRedirect, new AccessToken(), "authentication/login",
+            new InteractiveRequestOptions { Interaction = InteractionType.GetToken, ReturnUrl = "http://localhost/add" });
+
+        Assert.Null(await Ask(new FakeApi(_ => throw new AccessTokenNotAvailableException(Navigation, expired, []))));
+
+        AssertSentTo("authentication/login", InteractionType.GetToken);
+    }
+
+    [Fact]
+    public void Cancelling_an_edit_changes_nothing()
+    {
+        var page = Open(Draft("First"));
+
+        Click(page, "Edit First");
+        Field(page, "Name in your watch list").Change("Renamed");
+        Click(page, "Cancel");
+
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("[role=dialog]")));
+        Assert.Equal(["First"], Products(page));
+        Assert.Empty(JSInterop.Invocations["sessionStorage.setItem"]);
+    }
+
+    [Fact]
+    public void Unticked_match_is_no_longer_chosen()
+    {
+        var page = Open(Draft("First"));
+
+        Click(page, "Edit First");
+        page.Find("input[type=checkbox]").Change(false);
+        Click(page, "Save changes");
+
+        Assert.Contains("Search, then tick at least one match", page.Markup);
+    }
+
+    [Fact]
+    public void Undo_toast_says_when_keyboard_focus_enters_and_leaves()
+    {
+        var focus = new List<bool>();
+        var toast = Render<UndoToast>(t => t.Add(u => u.Message, "First removed").Add(u => u.OnFocus, focus.Add));
+
+        toast.Find("button").FocusIn();
+        toast.Find("button").FocusOut();
+
+        Assert.Equal([true, false], focus);
     }
 
     private static Task<IReadOnlyList<ShopResults>?> Ask(FakeApi api) =>
