@@ -4,18 +4,25 @@ using Pounce.Core.Data;
 
 namespace Pounce.Core.Sources;
 
-/// <summary>The only way to read a price, so nothing can skip the checks made here.</summary>
+/// <summary>The only way to read a price or search a shop, so nothing can skip the checks made here.</summary>
 public interface IPriceSources
 {
     /// <summary>The keys of the sources that can be checked automatically.</summary>
     IReadOnlyCollection<string> Readable { get; }
 
+    /// <summary>The keys of the sources that can look for products.</summary>
+    IReadOnlyCollection<string> Searchable { get; }
+
     Task<PriceResult> GetPriceAsync(string source, ListingRef listing, CancellationToken cancellationToken);
+
+    /// <returns>What it found, or what to tell the person if it couldn't look.</returns>
+    Task<(IReadOnlyList<ListingCandidate> Found, string? Problem)> SearchAsync(
+        string source, ProductQuery query, ShopRef shop, CancellationToken cancellationToken);
 }
 
 public sealed class PriceSources : IPriceSources
 {
-    /// <summary>The rest of a source's monthly limit is kept for searches.</summary>
+    /// <summary>Checks stop here, so the rest of a source's monthly limit is kept for searches.</summary>
     private const int PercentForChecks = 80;
 
     /// <summary>The most all sources can cost together in a calendar month, in pounds.</summary>
@@ -34,9 +41,11 @@ public sealed class PriceSources : IPriceSources
         _clock = clock;
         _logger = logger;
         Readable = [.. _sources.Values.OfType<IPriceReader>().Select(source => source.Key)];
+        Searchable = [.. _sources.Values.OfType<IProductSearch>().Select(source => source.Key)];
     }
 
     public IReadOnlyCollection<string> Readable { get; }
+    public IReadOnlyCollection<string> Searchable { get; }
 
     public async Task<PriceResult> GetPriceAsync(string source, ListingRef listing, CancellationToken cancellationToken)
     {
@@ -46,7 +55,7 @@ public sealed class PriceSources : IPriceSources
         try
         {
             // If the count or the budget can't be read, this throws and the request isn't made.
-            if (!await ReserveAsync(reader, cancellationToken)) return new PriceResult.RateLimited();
+            if (!await ReserveAsync(reader, PercentForChecks, cancellationToken)) return new PriceResult.RateLimited();
             return await reader.GetPriceAsync(listing, cancellationToken);
         }
         catch (Exception problem) when (!cancellationToken.IsCancellationRequested)
@@ -58,11 +67,29 @@ public sealed class PriceSources : IPriceSources
         }
     }
 
+    public async Task<(IReadOnlyList<ListingCandidate> Found, string? Problem)> SearchAsync(
+        string source, ProductQuery query, ShopRef shop, CancellationToken cancellationToken)
+    {
+        if (!_sources.TryGetValue(source, out var found) || found is not IProductSearch search) return ([], "This shop can’t be searched");
+
+        try
+        {
+            if (!await ReserveAsync(search, 100, cancellationToken)) return ([], "Pounce has no searches left for this shop this month");
+            return (await search.SearchAsync(query, shop, cancellationToken), null);
+        }
+        catch (Exception problem) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Only the type, because the message can include an address with a key in it.
+            _logger.LogWarning("Searching {Source} failed: {Problem}", source, problem.GetType().Name);
+            return ([], "This shop isn’t answering. Try again in a few minutes");
+        }
+    }
+
     /// <summary>
     /// Counts a request and its cost before it's made. Both are saved together or not at all, and each is checked and
     /// changed in one statement, so requests at the same time can't pass either limit.
     /// </summary>
-    private async Task<bool> ReserveAsync(IPriceSource source, CancellationToken cancellationToken)
+    private async Task<bool> ReserveAsync(IPriceSource source, int percent, CancellationToken cancellationToken)
     {
         if (source is { MonthlyRequests: null, CostPerRequest: 0 }) return true;
 
@@ -70,7 +97,7 @@ public sealed class PriceSources : IPriceSources
         var period = PeriodStart(today, source.BillingDay);
         // The budget covers sources with different billing days, so it keeps to calendar months.
         var month = new DateOnly(today.Year, today.Month, 1);
-        var most = source.MonthlyRequests is { } limit ? limit * PercentForChecks / 100 : int.MaxValue;
+        var most = source.MonthlyRequests is { } limit ? limit * percent / 100 : int.MaxValue;
         await using var database = await _databases.ConnectAsync(cancellationToken);
         // DSQL refuses writes that clash, sometimes only at the end, so the whole transaction is tried again.
         return await database.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
@@ -85,7 +112,7 @@ public sealed class PriceSources : IPriceSources
                 """).ToListAsync(token);
             if (made.Count == 0)
             {
-                _logger.LogWarning("{Source} has used its price checks for this billing period", source.Key);
+                _logger.LogWarning("{Source} has used its requests for this billing period", source.Key);
                 return false;
             }
             if (source.CostPerRequest != 0 && made[0] > source.FreeRequests && await database.Database.ExecuteSqlAsync($"""

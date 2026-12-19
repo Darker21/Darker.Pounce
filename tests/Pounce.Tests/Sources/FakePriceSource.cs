@@ -2,6 +2,21 @@ using Pounce.Core.Sources;
 
 namespace Pounce.Tests.Sources;
 
+/// <summary>A source that can only search. It never contacts anything.</summary>
+public sealed class FakeSearch(Func<ProductQuery, IReadOnlyList<ListingCandidate>> answer) : IProductSearch
+{
+    public string Key => "search";
+    public int? MonthlyRequests { get; init; }
+    public decimal CostPerRequest => 0;
+    public List<(string Name, string Shop)> Asked { get; } = [];
+
+    public Task<IReadOnlyList<ListingCandidate>> SearchAsync(ProductQuery query, ShopRef shop, CancellationToken cancellationToken)
+    {
+        Asked.Add((query.Name, shop.ExternalId));
+        return Task.FromResult(answer(query));
+    }
+}
+
 /// <summary>A source that answers however a test asks it to. It never contacts anything.</summary>
 public sealed class FakePriceSource(string key, Func<ListingRef, CancellationToken, Task<PriceResult>> answer) : IPriceReader
 {

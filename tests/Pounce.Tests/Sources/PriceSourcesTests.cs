@@ -1,5 +1,8 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pounce.Core.Data;
 using Pounce.Core.Sources;
 using Pounce.Tests.Checks;
 
@@ -99,6 +102,22 @@ public class PriceSourcesTests
         Assert.Equal(Day(expected), PriceSources.PeriodStart(Day(today), billingDay));
 
     private static DateOnly Day(string date) => DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("made-up-key", true)]
+    public async Task Canopy_is_only_used_when_it_has_a_key(string? key, bool used)
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection([new("Canopy:ApiKey", key)]).Build();
+        var services = new ServiceCollection().AddLogging().AddSingleton(TimeProvider.System).AddSingleton<IPounceDatabase, NoDatabase>();
+        await using var built = (await services.AddPriceSourcesAsync(settings)).BuildServiceProvider();
+
+        var sources = built.GetRequiredService<IPriceSources>();
+
+        Assert.Equal(used ? ["canopy"] : [], sources.Readable);
+        Assert.Equal(used ? ["canopy"] : [], sources.Searchable);
+    }
 
     [Fact]
     public void Two_sources_cannot_share_a_key() =>

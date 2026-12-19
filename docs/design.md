@@ -140,8 +140,7 @@ public interface IPriceSource
 
 public interface IProductSearch : IPriceSource
 {
-    Task<IReadOnlyList<ListingCandidate>> SearchAsync(
-        ProductQuery query, IReadOnlyCollection<ShopRef> shops, CancellationToken ct);
+    Task<IReadOnlyList<ListingCandidate>> SearchAsync(ProductQuery query, ShopRef shop, CancellationToken ct);
 }
 
 public interface IPriceReader : IPriceSource
@@ -153,7 +152,7 @@ public interface IPriceReader : IPriceSource
 - `PriceResult` is one of `Found`, `NotFound`, `RateLimited` or `Failed`, so one broken shop never stops a run.
 - `Found` carries price, delivery, currency, stock, condition (new, refurbished or used) and seller.
 - Delivery and stock can be unknown. Canopy reports £0 delivery even when it's only free on a first order, so that counts as unknown.
-- Every price is read through `IPriceSources`, never from a source directly. It turns a crash into `Failed`, and limits and budgets are added there too, so nothing can skip them. Search gets the same protection when it's built.
+- Every price and search goes through `IPriceSources`, never straight to a source. It handles crashes, limits and budgets, so nothing can skip them. A search looks in one shop at a time, so each one counts as one request.
 - Logs name the type of error only, because an error message can include an address with a key in it.
 - Timeouts sit on `HttpClient`. A source that counts or charges for requests never retries, because the extra request wouldn't have been counted.
 - The user confirms each match once. Scheduled checks then read that saved listing and never search again. This step is essential: automatic matching chose the wrong product for 2 of 10 in the source test.
@@ -299,7 +298,7 @@ The next check is set before the price is requested, so two rounds at once can't
 | Requests per source | Protects free or quota-based sources | Canopy 100 a month on the free plan; 1,000 a month (about $9) if pay as you go is turned on |
 | Money in total | Caps the bill | £10 a month |
 
-Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. “Check now” counts towards every limit and has a cooldown.
+Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. Searches can use the whole limit, so a lot of searching leaves fewer checks. “Check now” counts towards every limit and has a cooldown.
 
 Requests are counted by billing period, in UTC. Each source has its own billing day, and a shorter month uses its last day instead. Each request is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until its next billing period.
 
@@ -437,7 +436,7 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | Endpoint | Role | Purpose |
 | --- | --- | --- |
 | `GET /me` | Member | The signed-in person's role |
-| `POST /products/search` | Member | Search the chosen shops for matches |
+| `POST /products/search` | Member | Search every shop that's open and searchable for matches |
 | `POST /product-watches` | Member | Add one or more watches |
 | `GET /product-watches` | Member | List the user’s watches |
 | `GET /product-watches/{id}` | Member | One watch, with prices since it started |
@@ -532,7 +531,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 4. Adding and managing watches
 
-- [ ] Build search and match confirmation
+- [ ] Build search and match confirmation: the API's search is done
 - [ ] Build the “Add product requests” page, dialog and table
 - [ ] Add the batch endpoint, with validation and repeat protection
 - [ ] Block duplicates in the form, API and database
