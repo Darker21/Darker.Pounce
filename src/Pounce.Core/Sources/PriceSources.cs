@@ -18,6 +18,9 @@ public interface IPriceSources
     /// <returns>What it found, or what to tell the person if it couldn't look.</returns>
     Task<(IReadOnlyList<ListingCandidate> Found, string? Problem)> SearchAsync(
         string source, ProductQuery query, ShopRef shop, CancellationToken cancellationToken);
+
+    /// <summary>The product's page at the shop, if its source is set up and knows it. Never makes a request.</summary>
+    Uri? AddressOf(string source, ListingRef listing);
 }
 
 public sealed class PriceSources : IPriceSources
@@ -46,6 +49,8 @@ public sealed class PriceSources : IPriceSources
 
     public IReadOnlyCollection<string> Readable { get; }
     public IReadOnlyCollection<string> Searchable { get; }
+
+    public Uri? AddressOf(string source, ListingRef listing) => _sources.GetValueOrDefault(source)?.AddressOf(listing);
 
     public async Task<PriceResult> GetPriceAsync(string source, ListingRef listing, CancellationToken cancellationToken)
     {

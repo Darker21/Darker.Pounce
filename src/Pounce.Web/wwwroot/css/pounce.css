@@ -72,6 +72,11 @@ summary.pounce-target {
     cursor: pointer;
 }
 
+/* On a phone, the date wraps before the link does. */
+.pounce-shops a {
+    white-space: nowrap;
+}
+
 /* Read out by screen readers, but not shown. */
 .pounce-hidden {
     position: absolute;

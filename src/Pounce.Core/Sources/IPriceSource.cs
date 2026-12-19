@@ -17,6 +17,9 @@ public interface IPriceSource
 
     /// <summary>The day of the month its billing period starts. A shorter month uses its last day instead.</summary>
     int BillingDay => 1;
+
+    /// <summary>The product's page at the shop, worked out without a request. Null if it can't be.</summary>
+    Uri? AddressOf(ListingRef listing) => null;
 }
 
 /// <summary>A source that can look for products. Some can't, such as manual entry.</summary>

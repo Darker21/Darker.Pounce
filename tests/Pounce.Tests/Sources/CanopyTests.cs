@@ -90,6 +90,12 @@ public class CanopyTests
         Assert.Equal(["made-up-key"], request.Headers.GetValues("API-KEY"));
     }
 
+    [Theory]
+    [InlineData("UK", "https://www.amazon.co.uk/dp/B0DKFMSMYK")]
+    [InlineData("DE", null)]
+    public void Address_is_only_known_for_the_uk(string shop, string? expected) =>
+        Assert.Equal(expected, new Canopy(new HttpClient(), "made-up-key").AddressOf(new(new(shop), "B0DKFMSMYK"))?.ToString());
+
     [Fact]
     public void Free_plan_limit_stops_canopy_before_it_costs_anything()
     {

@@ -51,14 +51,14 @@ public static class ListProductWatches
             join link in database.WatchListings on new { WatchId = watch.Id, watch.OwnerId } equals new { link.WatchId, link.OwnerId }
             join listing in database.Listings on link.ListingId equals listing.Id
             select new Row(
-                watch, listing.Shop.Name, listing.ExternalId, link.PackSize, listing.NotFoundSince,
+                watch, listing.Shop, listing.ExternalId, link.PackSize, listing.NotFoundSince,
                 // Earlier prices would show that someone else was already watching it.
                 database.PricePoints.Where(p => p.ListingId == listing.Id && p.CheckedAt >= watch.CreatedAt)
                     .OrderByDescending(p => p.CheckedAt).Take(prices).ToList()))
             .AsNoTracking();
 
     /// <param name="Prices">Newest first.</param>
-    internal sealed record Row(ProductWatch Watch, string Shop, string ExternalId, int PackSize, DateTimeOffset? NotFoundSince, List<PricePoint> Prices)
+    internal sealed record Row(ProductWatch Watch, Shop Shop, string ExternalId, int PackSize, DateTimeOffset? NotFoundSince, List<PricePoint> Prices)
     {
         public bool IsLost(DateTimeOffset now) => now - Later(NotFoundSince, Watch.CreatedAt) >= Listing.MissesAllowed;
     }
@@ -80,7 +80,7 @@ public static class ListProductWatches
             : now - watch.CreatedAt >= PriceLasts ? WatchStatus.ChecksDelayed
             : WatchStatus.Waiting;
         return new WatchSummary(
-            watch.Id, watch.Name, best?.Shop ?? string.Join(", ", listings.Select(listing => listing.Shop).Distinct().Order()),
+            watch.Id, watch.Name, best?.Shop.Name ?? string.Join(", ", listings.Select(listing => listing.Shop.Name).Distinct().Order()),
             watch.TargetPrice, price, Change(compared, price), status);
     }
 
