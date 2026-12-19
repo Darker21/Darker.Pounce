@@ -83,15 +83,17 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       # The website is slowest and shares no code with the rest, so it's published alongside them.
-      # The others share Pounce.Core, so they take turns.
+      # The others share Pounce.Core, so they take turns. They're compiled for Lambda's ARM processors here, because
+      # otherwise they're compiled while the first person waits.
       - name: Publish
         run: |
           dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web > web.log 2>&1 &
           web=$!
           others=0
-          { dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api &&
-            dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker &&
-            dotnet publish src/Pounce.DatabaseSetup -c Release -o artifacts/publish/database-setup &&
+          lambda=(-c Release -r linux-arm64 --no-self-contained -p:PublishReadyToRun=true)
+          { dotnet publish src/Pounce.Api "${lambda[@]}" -o artifacts/publish/api &&
+            dotnet publish src/Pounce.PriceChecker "${lambda[@]}" -o artifacts/publish/price-checker &&
+            dotnet publish src/Pounce.DatabaseSetup "${lambda[@]}" -o artifacts/publish/database-setup &&
             dotnet build src/Pounce.Infrastructure; } || others=$?
           website=0
           wait "$web" || website=$?

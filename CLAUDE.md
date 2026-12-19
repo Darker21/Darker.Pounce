@@ -97,14 +97,14 @@ dotnet ef migrations add <Name> --project src/Pounce.Core --context PostgresCont
 dotnet ef migrations add <Name> --project src/Pounce.Core --context DsqlContext --output-dir Data/Migrations/Dsql
 ```
 
-The AWS stacks need Node.js 22 or later. Publish first, because the stacks include the published files:
+The AWS stacks need Node.js 22 or later. Publish first, because the stacks include the published files. The Lambdas are compiled for ARM as they're published, so they start faster:
 
 ```powershell
 npm ci
 dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web
-dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api
-dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker
-dotnet publish src/Pounce.DatabaseSetup -c Release -o artifacts/publish/database-setup
+dotnet publish src/Pounce.Api -c Release -r linux-arm64 --no-self-contained -p:PublishReadyToRun=true -o artifacts/publish/api
+dotnet publish src/Pounce.PriceChecker -c Release -r linux-arm64 --no-self-contained -p:PublishReadyToRun=true -o artifacts/publish/price-checker
+dotnet publish src/Pounce.DatabaseSetup -c Release -r linux-arm64 --no-self-contained -p:PublishReadyToRun=true -o artifacts/publish/database-setup
 npx cdk synth --strict   # builds the templates without changing AWS
 npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
 ```

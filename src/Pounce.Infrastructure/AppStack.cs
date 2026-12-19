@@ -49,7 +49,8 @@ public sealed class AppStack : Stack
             RemovalPolicy = RemovalPolicy.DESTROY,
         });
 
-        var apiFunction = AddFunction("Api", "Pounce.Api", "api", Duration.Seconds(29));
+        // Someone is waiting for this one. More memory also means more processing power, so a cold start takes half as long.
+        var apiFunction = AddFunction("Api", "Pounce.Api", "api", Duration.Seconds(29), memory: 1024);
         var priceChecker = AddFunction("PriceChecker", "Pounce.PriceChecker", "price-checker", Duration.Minutes(5));
         // The Owner adds the key by hand, so it's never in the code or a template.
         foreach (var function in new[] { apiFunction, priceChecker })
@@ -125,7 +126,7 @@ public sealed class AppStack : Stack
         _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{website.DistributionDomainName}" });
     }
 
-    private Function AddFunction(string id, string assembly, string folder, Duration timeout, string databaseAccess = "dsql:DbConnect")
+    private Function AddFunction(string id, string assembly, string folder, Duration timeout, string databaseAccess = "dsql:DbConnect", int memory = 512)
     {
         var database = _props.Data.Database;
         var function = new Function(this, id, new FunctionProps
@@ -134,7 +135,7 @@ public sealed class AppStack : Stack
             Architecture = Architecture.ARM_64,
             Handler = assembly,
             Code = Code.FromAsset(Path.Combine(_props.PublishFolder, folder)),
-            MemorySize = 512,
+            MemorySize = memory,
             Timeout = timeout,
             LogGroup = new LogGroup(this, $"{id}Logs", new LogGroupProps
             {
