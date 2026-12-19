@@ -38,5 +38,6 @@ app.MapGet("/api/me", (ICurrentUser user) => Results.Ok(new { role = user.Role.T
 app.MapProductSearch();
 app.MapAddProductWatches();
 app.MapListProductWatches();
+app.MapStopProductWatch();
 
 app.Run();

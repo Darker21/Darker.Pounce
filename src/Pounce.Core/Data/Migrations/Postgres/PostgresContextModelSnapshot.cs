@@ -181,6 +181,10 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
 
+                    b.Property<DateTimeOffset?>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
                     b.Property<decimal>("TargetPrice")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")

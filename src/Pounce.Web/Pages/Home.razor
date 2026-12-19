@@ -1,5 +1,6 @@
 @page "/"
 @inject IProductWatches Watches
+@inject ISnackbar Toasts
 
 <PageTitle>Watch list - Pounce</PageTitle>
 
@@ -7,14 +8,14 @@
     <MudText Typo="Typo.h1">Watch list</MudText>
     @if (_watches is { Count: > 0 })
     {
-        <MudButton Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
+        <MudButton @ref="_add" Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
     }
 </div>
 
 <div role="alert">
-    @if (_failed)
+    @if (_problem is not null)
     {
-        <MudAlert Severity="Severity.Error" Class="mb-4">Pounce couldn’t load your watch list. Check your connection, then try again.</MudAlert>
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_problem</MudAlert>
     }
 </div>
 @if (_failed)
@@ -38,7 +39,7 @@ else if (_watches.Count == 0)
             <Companion />
             <MudText Typo="Typo.h2" Align="Align.Center">No products yet</MudText>
             <MudText Align="Align.Center">Products you watch will appear here, with their best price.</MudText>
-            <MudButton Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
+            <MudButton @ref="_add" Href="add" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add">Add products</MudButton>
         </MudStack>
     </MudPaper>
 }
@@ -51,6 +52,7 @@ else
             <MudTh scope="col">Target price</MudTh>
             <MudTh scope="col">Since last check</MudTh>
             <MudTh scope="col">Status</MudTh>
+            <MudTh scope="col">Stop watching</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Product" Class="pounce-break">
@@ -110,20 +112,71 @@ else
                         break;
                 }
             </MudTd>
+            <MudTd DataLabel="Stop watching">
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" aria-label="@($"Stop watching {context.Name}")"
+                           OnClick="() => StopAsync(context)">Stop</MudButton>
+            </MudTd>
         </RowTemplate>
     </MudTable>
 }
 
 @code {
-    private IReadOnlyList<WatchSummary>? _watches;
+    private List<WatchSummary>? _watches;
     private bool _failed;
+    private string? _problem;
+    private MudButton? _add;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
         _failed = false;
-        _watches = await Watches.ListAsync();
+        _problem = null;
+        _watches = (await Watches.ListAsync())?.ToList();
         _failed = _watches is null;
+        if (_failed) _problem = "Pounce couldn’t load your watch list. Check your connection, then try again.";
+    }
+
+    private async Task StopAsync(WatchSummary watch)
+    {
+        _problem = null;
+        var stopped = await Watches.StopAsync(watch.Id);
+        // Pressing Stop twice quickly asks twice, but there's only one row to take away.
+        var row = _watches!.IndexOf(watch);
+        if (row < 0) return;
+        if (!stopped)
+        {
+            _problem = $"Pounce couldn’t stop watching {watch.Name}. Check your connection, then try again.";
+            return;
+        }
+        _watches.RemoveAt(row);
+        UndoToast.Show(Toasts, this, $"Stopped watching {watch.Name}", () => UndoAsync(watch, row));
+        await FocusAddAsync();
+    }
+
+    private async Task UndoAsync(WatchSummary watch, int row)
+    {
+        switch (await Watches.UndoStopAsync(watch.Id))
+        {
+            case true:
+                _problem = null;
+                _watches!.Insert(Math.Min(row, _watches.Count), watch);
+                break;
+            case false:
+                _problem = $"It’s too late to undo that. Add {watch.Name} again if you still want to watch it.";
+                break;
+            case null:
+                _problem = $"Pounce couldn’t undo that. Check your connection, then add {watch.Name} again if it’s missing from your list.";
+                break;
+        }
+        await FocusAddAsync();
+    }
+
+    /// <summary>The button they pressed has gone, so give the keyboard somewhere to be.</summary>
+    private async Task FocusAddAsync()
+    {
+        // An empty list has its own button, so draw it first.
+        StateHasChanged();
+        if (_add is not null) await _add.FocusAsync();
     }
 }

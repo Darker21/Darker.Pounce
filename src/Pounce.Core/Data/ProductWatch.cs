@@ -12,6 +12,9 @@ public sealed class ProductWatch
 
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset ExpiresAt { get; set; }
+
+    /// <summary>Null means it's still being watched. A stopped watch is hidden rather than deleted, so stopping can be undone.</summary>
+    public DateTimeOffset? StoppedAt { get; set; }
 }
 
 /// <summary>A listing that belongs to a watch. Its key stops one person from watching the same listing twice.</summary>

@@ -203,7 +203,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
 | `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
-| `ProductWatch` | `OwnerId`, name, target price, created at, expires at | Checks per day is added with shop groups (blank means use their defaults), and status with stopping a watch |
+| `ProductWatch` | `OwnerId`, name, target price, created at, expires at, stopped at | Checks per day is added with shop groups (blank means use their defaults) |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
 | `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
@@ -303,7 +303,7 @@ The first value that is set wins, and the result is then capped at the source’
 2. The group’s default for that shop, using the highest if several groups include it
 3. The source’s default, once a day
 
-The first two arrive with watches. Until then, every listing is checked once a day.
+The first two arrive with watches. Until then, every listing is checked once a day. A listing nobody is watching isn't checked at all.
 
 A shared listing uses the highest frequency any of its watchers is entitled to.
 
@@ -435,11 +435,13 @@ There are three roles, held as Cognito groups and enforced in the API. Hiding a 
 
 Every destructive action shows a toast with an Undo button, even after the user has clicked “Confirm”.
 
+Stopping a watch is simpler than the steps below. The watch records when it was stopped, so it needs no `UndoAction`, and has its own undo address.
+
 1. The change is applied immediately, and the API saves the previous state as an `UndoAction`.
 2. The toast shows for 10 seconds and stays open while the mouse or keyboard focus is on it.
 3. Undo calls `POST /undo/{undoId}`, which the API accepts for 60 seconds.
 
-- Deleted records are hidden and purged after 30 days. Adding the same listing again restores the old watch.
+- Deleted records are hidden, and will be purged after 30 days once that's built in milestone 6. Adding the same product again replaces the stopped watch, with the new settings and a fresh price history.
 - Only the person who made the change can undo it, and their permissions are checked again.
 - Undo is refused, with a reason, if the record has changed since.
 - One bulk action gets one undo.
@@ -450,7 +452,7 @@ Confirmation dialogs are kept for changes that affect money, other people or man
 
 ## API
 
-Names are provisional. Every endpoint needs a signed-in user, and destructive ones return an `undoId`.
+Names are provisional. Every endpoint needs a signed-in user, and destructive ones return an `undoId`, except stopping a watch.
 
 | Endpoint | Role | Purpose |
 | --- | --- | --- |
@@ -463,6 +465,7 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `POST /product-watches/{id}/renew` | Member | Extend the expiry date |
 | `POST /product-watches/{id}/check` | Member | Check now, subject to cooldown and limits |
 | `DELETE /product-watches/{id}` | Member | Stop a watch, including “I bought it” |
+| `POST /product-watches/{id}/undo-stop` | Member | Put back a watch stopped in the last 60 seconds |
 | `GET /destinations`, `POST /destinations` | Member | List or add alert destinations |
 | `DELETE /destinations/{id}` | Member | Remove a destination |
 | `POST /destinations/{id}/test` | Member | Send a test alert |
@@ -509,9 +512,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 ### Still to decide
 
-- [ ] Should undo move to milestone 4? Watches can be deleted there, and destinations in milestone 5, but undo arrives in milestone 6. Suggested: yes.
 - [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch? Suggested: their own.
-- [ ] What happens when someone adds a listing again after deleting its watch: do the old settings or the new ones win? Suggested: the new settings, with the old price history.
 - [ ] Should a target price alert be sent when the delivery cost is unknown? Suggested: yes, saying delivery isn't included, because Canopy often can't tell us.
 
 ## Work plan
@@ -557,6 +558,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [ ] Block duplicates in the form, API and database: done, except linking to the existing watch or resuming it
 - [ ] Apply shop group rules, with groups loaded from configuration
 - [x] Build the watch list
+- [x] Stop a watch, with undo, and stop checking what nobody watches
 - [ ] Build the detail page with price history, showing listings no longer found
 - [ ] Add expiry, renewal and “I bought it”
 
@@ -578,8 +580,8 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 6. Budgets and undo
 
 - [ ] Build the Budget page: summary, edit, pause and history. Move the limit from code to the `Budget` table
-- [ ] Add the shared undo table, endpoint and toast
-- [ ] Add undo for stopping a watch and for budget changes
+- [ ] Add the shared undo table and endpoint, with undo for budget changes
+- [ ] Purge watches 30 days after they were stopped
 
 **Done when** the Owner can change a budget and undo it from the site.
 
