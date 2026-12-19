@@ -59,7 +59,7 @@ public sealed class AppStack : Stack
             Target = new LambdaInvoke(priceChecker, new ScheduleTargetBaseProps { RetryAttempts = 0 }),
         });
 
-        var api = new HttpApi(this, "HttpApi", new HttpApiProps { CreateDefaultStage = false });
+        var api = new HttpApi(this, "HttpApi", new HttpApiProps { ApiName = "Pounce", CreateDefaultStage = false });
         _ = new HttpStage(this, "DefaultStage", new HttpStageProps
         {
             HttpApi = api,
@@ -177,6 +177,11 @@ public sealed class AppStack : Stack
             RemovalPolicy = RemovalPolicy.DESTROY,
         });
         var helper = (CfnResource)Node.FindChild("AWSCDK.TriggerCustomResourceProviderCustomResourceProvider").Node.FindChild("Handler");
+        foreach (var part in new[] { helper, (CfnResource)helper.Node.Scope!.Node.FindChild("Role") })
+        {
+            // CDK can't tag this helper in the usual way.
+            part.AddPropertyOverride("Tags", new[] { new Dictionary<string, object> { ["Key"] = "Name", ["Value"] = PounceTags.NameOf(part) } });
+        }
         helper.AddPropertyOverride("LoggingConfig", new Dictionary<string, object> { ["LogGroup"] = helperLogs.LogGroupName });
     }
 

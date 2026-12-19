@@ -26,6 +26,7 @@ public sealed class Stacks : IDisposable
         var environment = new Amazon.CDK.Environment { Account = "111111111111", Region = "eu-west-2" };
         var data = new DataStack(app, "Data", new StackProps { Env = environment });
         var site = new AppStack(app, "App", new AppStackProps { Env = environment, Data = data, PublishFolder = _folder });
+        PounceTags.AddTo(app);
         Data = Template.FromStack(data);
         App = Template.FromStack(site);
     }
@@ -185,6 +186,40 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         // Giving up before it has finished could start it twice.
         Assert.True(int.Parse((string)trigger.Value!["Properties"]!["Timeout"]!) > 1000 * (int)setup["Timeout"]!);
     }
+
+    [Fact]
+    public void Everything_that_can_be_tagged_has_a_name_and_a_purpose()
+    {
+        // Found by type rather than by looking for tags, so a resource that loses its tags is noticed.
+        string[] taggable = ["AWS::DSQL::Cluster", "AWS::Cognito::UserPool", "AWS::Budgets::Budget", "AWS::Logs::LogGroup", "AWS::IAM::Role",
+            "AWS::Lambda::Function", "AWS::ApiGatewayV2::Api", "AWS::ApiGatewayV2::Stage", "AWS::S3::Bucket", "AWS::CloudFront::Distribution", "AWS::CloudFront::Function"];
+        var names = new List<string>();
+        foreach (var type in taggable)
+        {
+            var found = Stacks.Find(stacks.Data, type).Concat(Stacks.Find(stacks.App, type)).ToList();
+            Assert.NotEmpty(found);
+            foreach (var resource in found)
+            {
+                var tags = TagsOf(resource);
+                names.Add(tags["Name"]);
+                // CloudFormation copies this one from the stack to the only two resources CDK can't tag itself.
+                if (!tags["Name"].Contains("TriggerCustomResourceProvider")) Assert.Equal("pounce", tags["purpose"]);
+            }
+        }
+
+        Assert.Contains("Data/Database", names);
+        Assert.Equal(names.Count, names.Distinct().Count());
+        Assert.All(names, name => Assert.Matches(@"^[\w .:/=+@-]{1,256}$", name));
+    }
+
+    /// <summary>AWS uses a list for some types and a plain object for others.</summary>
+    private static Dictionary<string, string> TagsOf(JsonNode resource) =>
+        (resource["Tags"] ?? resource["UserPoolTags"] ?? resource["ResourceTags"]) switch
+        {
+            JsonArray list => list.ToDictionary(tag => (string)tag!["Key"]!, tag => (string)tag!["Value"]!),
+            JsonObject map => map.ToDictionary(tag => tag.Key, tag => (string)tag.Value!),
+            _ => [],
+        };
 
     [Fact]
     public void Prices_are_checked_every_hour()

@@ -22,5 +22,5 @@ _ = new AppStack(app, "PounceApp", new AppStackProps
     PublishFolder = "artifacts/publish",
 });
 
-Tags.Of(app).Add("project", "pounce");
+PounceTags.AddTo(app);
 app.Synth();
