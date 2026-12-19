@@ -8,6 +8,7 @@ public sealed class FakePriceSource(string key, Func<ListingRef, CancellationTok
     public FakePriceSource(string key, PriceResult answer) : this(key, (_, _) => Task.FromResult(answer)) { }
 
     public string Key => key;
+    public int? MonthlyRequests { get; init; }
     public List<ListingRef> Asked { get; } = [];
 
     public Task<PriceResult> GetPriceAsync(ListingRef listing, CancellationToken cancellationToken)

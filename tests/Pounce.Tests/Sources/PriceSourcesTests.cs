@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pounce.Core.Sources;
+using Pounce.Tests.Checks;
 
 namespace Pounce.Tests.Sources;
 
@@ -11,7 +12,8 @@ public class PriceSourcesTests
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
-    private static PriceSources With(params IPriceSource[] sources) => new(sources, NullLogger<PriceSources>.Instance);
+    private static PriceSources With(params IPriceSource[] sources) =>
+        new(sources, new NoDatabase(), TimeProvider.System, NullLogger<PriceSources>.Instance);
 
     [Fact]
     public async Task Price_comes_from_the_source_the_listing_belongs_to()
@@ -38,12 +40,22 @@ public class PriceSourcesTests
     {
         var log = new LogLines();
         var broken = new FakePriceSource("broken", (_, _) => throw new HttpRequestException("https://source.example/?key=secret"));
-        var sources = new PriceSources([broken, new FakePriceSource("working", Price)], log);
+        var sources = new PriceSources([broken, new FakePriceSource("working", Price)], new NoDatabase(), TimeProvider.System, log);
 
         // "Failed", not "not found", which would count towards giving up on the listing.
         Assert.Equal(new PriceResult.Failed("HttpRequestException"), await sources.GetPriceAsync("broken", Headphones, Stop));
         Assert.Equal(Price, await sources.GetPriceAsync("working", Headphones, Stop));
         Assert.Equal("Reading a price from broken failed: HttpRequestException", Assert.Single(log.Lines));
+    }
+
+    [Fact]
+    public async Task Source_with_a_limit_is_not_asked_when_its_count_cannot_be_read()
+    {
+        var limited = new FakePriceSource("limited", Price) { MonthlyRequests = 100 };
+
+        Assert.IsType<PriceResult.Failed>(await With(limited).GetPriceAsync("limited", Headphones, Stop));
+
+        Assert.Empty(limited.Asked);
     }
 
     [Fact]

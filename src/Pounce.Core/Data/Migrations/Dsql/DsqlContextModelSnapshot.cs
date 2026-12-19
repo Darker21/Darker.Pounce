@@ -172,6 +172,26 @@ namespace Pounce.Core.Data.Migrations.Dsql
                     b.ToTable("shop", "pounce");
                 });
 
+            modelBuilder.Entity("Pounce.Core.Data.SourceUsage", b =>
+                {
+                    b.Property<string>("Source")
+                        .HasColumnType("text")
+                        .HasColumnName("source");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("integer")
+                        .HasColumnName("requests");
+
+                    b.HasKey("Source", "Month")
+                        .HasName("pk_source_usage");
+
+                    b.ToTable("source_usage", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.Listing", b =>
                 {
                     b.HasOne("Pounce.Core.Data.Shop", "Shop")

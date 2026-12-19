@@ -6,6 +6,7 @@ public sealed class ManualEntry : IPriceSource
     public const decimal HighestPrice = 100_000;
 
     public string Key => "manual";
+    public int? MonthlyRequests => null;
 
     /// <summary>Checks a typed price and turns it into the same result every other source gives.</summary>
     /// <param name="delivery">Null if they don't know it. Zero means free.</param>
