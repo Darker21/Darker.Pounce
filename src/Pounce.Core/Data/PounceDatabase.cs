@@ -15,11 +15,11 @@ public static class PounceDatabase
 {
     /// <summary>
     /// Uses DSQL if <c>Database:Host</c> is set, as it is on AWS, or PostgreSQL if <c>ConnectionStrings:Pounce</c> is.
-    /// Nothing connects until it's needed.
+    /// Nothing connects until it's needed. On DSQL, <c>Database:User</c> is only for <see cref="DatabaseSetup"/>, which signs in as <c>admin</c>.
     /// </summary>
     public static IServiceCollection AddPounceDatabase(this IServiceCollection services, IConfiguration configuration) =>
         services.AddSingleton<IPounceDatabase>(_ =>
-            configuration["Database:Host"] is { Length: > 0 } host ? new DsqlDatabase(host)
+            configuration["Database:Host"] is { Length: > 0 } host ? new DsqlDatabase(host, configuration["Database:User"] ?? DatabaseSetup.AppUser)
             : configuration.GetConnectionString("Pounce") is { Length: > 0 } connection ? new PostgresDatabase(connection)
             : new MissingDatabase());
 
@@ -39,11 +39,8 @@ public sealed class PostgresDatabase(string connection) : IPounceDatabase
 
 // It signs in to AWS, so automated tests can't cover it.
 [ExcludeFromCodeCoverage]
-public sealed class DsqlDatabase(string host) : IPounceDatabase, IAsyncDisposable
+public sealed class DsqlDatabase(string host, string user) : IPounceDatabase, IAsyncDisposable
 {
-    /// <summary>Can read and write rows but not change tables. An administrator creates it once.</summary>
-    private const string User = "pounce";
-
     private readonly SemaphoreSlim _once = new(1);
     private DsqlDataSource? _source;
 
@@ -52,7 +49,7 @@ public sealed class DsqlDatabase(string host) : IPounceDatabase, IAsyncDisposabl
         await _once.WaitAsync(cancellationToken);
         try
         {
-            _source ??= await DsqlDataSource.CreateAsync(new DsqlConfig { Host = host, User = User });
+            _source ??= await DsqlDataSource.CreateAsync(new DsqlConfig { Host = host, User = user });
         }
         finally
         {

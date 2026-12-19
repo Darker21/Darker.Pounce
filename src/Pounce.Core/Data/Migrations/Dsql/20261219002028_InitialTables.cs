@@ -10,8 +10,9 @@ public partial class InitialTables : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        Run("CREATE SCHEMA IF NOT EXISTS pounce");
         Run("""
-            CREATE TABLE IF NOT EXISTS shop (
+            CREATE TABLE IF NOT EXISTS pounce.shop (
                 id uuid NOT NULL,
                 name text NOT NULL,
                 source text NOT NULL,
@@ -21,7 +22,7 @@ public partial class InitialTables : Migration
                 CONSTRAINT ix_shop_source_external_id UNIQUE (source, external_id))
             """);
         Run("""
-            CREATE TABLE IF NOT EXISTS listing (
+            CREATE TABLE IF NOT EXISTS pounce.listing (
                 id uuid NOT NULL,
                 shop_id uuid NOT NULL,
                 source text NOT NULL,
@@ -31,11 +32,11 @@ public partial class InitialTables : Migration
                 next_check_at timestamptz,
                 last_checked_at timestamptz,
                 CONSTRAINT pk_listing PRIMARY KEY (id),
-                CONSTRAINT fk_listing_shop_shop_id FOREIGN KEY (shop_id) REFERENCES shop (id) ON DELETE RESTRICT,
+                CONSTRAINT fk_listing_shop_shop_id FOREIGN KEY (shop_id) REFERENCES pounce.shop (id) ON DELETE RESTRICT,
                 CONSTRAINT ix_listing_source_shop_id_external_id UNIQUE (source, shop_id, external_id))
             """);
         Run("""
-            CREATE TABLE IF NOT EXISTS price_point (
+            CREATE TABLE IF NOT EXISTS pounce.price_point (
                 id uuid NOT NULL,
                 listing_id uuid NOT NULL,
                 checked_at timestamptz NOT NULL,
@@ -46,11 +47,11 @@ public partial class InitialTables : Migration
                 condition text NOT NULL,
                 seller text,
                 CONSTRAINT pk_price_point PRIMARY KEY (id),
-                CONSTRAINT fk_price_point_listing_listing_id FOREIGN KEY (listing_id) REFERENCES listing (id) ON DELETE RESTRICT)
+                CONSTRAINT fk_price_point_listing_listing_id FOREIGN KEY (listing_id) REFERENCES pounce.listing (id) ON DELETE RESTRICT)
             """);
-        Run("CREATE INDEX ASYNC IF NOT EXISTS ix_listing_next_check_at ON listing (next_check_at)");
-        Run("CREATE INDEX ASYNC IF NOT EXISTS ix_listing_shop_id ON listing (shop_id)");
-        Run("CREATE INDEX ASYNC IF NOT EXISTS ix_price_point_listing_id_checked_at ON price_point (listing_id, checked_at)");
+        Run("CREATE INDEX ASYNC IF NOT EXISTS ix_listing_next_check_at ON pounce.listing (next_check_at)");
+        Run("CREATE INDEX ASYNC IF NOT EXISTS ix_listing_shop_id ON pounce.listing (shop_id)");
+        Run("CREATE INDEX ASYNC IF NOT EXISTS ix_price_point_listing_id_checked_at ON pounce.price_point (listing_id, checked_at)");
 
         void Run(string sql) => migrationBuilder.Sql(sql, suppressTransaction: true);
     }
@@ -58,6 +59,6 @@ public partial class InitialTables : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         foreach (var table in new[] { "price_point", "listing", "shop" })
-            migrationBuilder.Sql($"DROP TABLE IF EXISTS {table}", suppressTransaction: true);
+            migrationBuilder.Sql($"DROP TABLE IF EXISTS pounce.{table}", suppressTransaction: true);
     }
 }

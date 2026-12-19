@@ -5,12 +5,16 @@ namespace Pounce.Core.Data;
 
 public abstract partial class PounceContext(DbContextOptions options) : DbContext(options)
 {
+    /// <summary>Not "public", because AWS only documents giving the app's user access to a schema of its own.</summary>
+    public const string Schema = "pounce";
+
     public DbSet<Shop> Shops => Set<Shop>();
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<Shop>().HasIndex(shop => new { shop.Source, shop.ExternalId }).IsUnique();
         modelBuilder.Entity<Listing>(listing =>
         {

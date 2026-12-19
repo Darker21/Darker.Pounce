@@ -81,7 +81,7 @@ docker run --rm -d --name pounce-grafana -p 127.0.0.1:3000:3000 -p 127.0.0.1:431
 $env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4317"; $env:OTEL_SERVICE_NAME = "pounce-api"
 ```
 
-The tests for tables and price checks start their own databases, so Docker must be running. When a table changes, add a migration for both databases. PostgreSQL's is generated. Rewrite DSQL's by hand, one statement at a time, like the ones already there:
+The tests for tables and price checks start their own databases, so Docker must be running. When a table changes, add a migration for both databases. PostgreSQL's is generated. Rewrite DSQL's by hand, one statement at a time, like the ones already there. Each must also work with the app already running, because a failed deployment puts the old app back but not the old tables:
 
 ```powershell
 dotnet tool restore
@@ -96,6 +96,7 @@ npm ci
 dotnet publish src/Pounce.Web -c Release -o artifacts/publish/web
 dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api
 dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker
+dotnet publish src/Pounce.DatabaseSetup -c Release -o artifacts/publish/database-setup
 npx cdk synth --strict   # builds the templates without changing AWS
 npx cdk diff             # compares with AWS; ask before `npx cdk deploy`
 ```
@@ -107,6 +108,7 @@ The Build workflow runs these checks on every pull request, and needs tests to c
 - `src/Pounce.Web`: the Blazor WebAssembly site. It must not reference `Pounce.Core`, because everything it references is sent to the browser.
 - `src/Pounce.Api`: the API, for Lambda or a container.
 - `src/Pounce.PriceChecker`: the scheduled price-check Lambda.
+- `src/Pounce.DatabaseSetup`: updates the tables. Each deployment runs it before the new app starts.
 - `src/Pounce.Core`: code shared by the API and Lambdas.
 - `src/Pounce.Infrastructure`: the AWS stacks.
 - `tests/Pounce.Tests`: tests for the API and shared code.

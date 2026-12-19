@@ -65,7 +65,7 @@ Everything runs in London (`eu-west-2`), in two stacks:
 - **`PounceData`** holds the database and user accounts. It's protected from deletion.
 - **`PounceApp`** holds the website, API, price checker and schedule. Any of it can be rebuilt.
 
-CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so the browser sees one address. API Gateway refuses anyone who isn't signed in, except on `/api/health`, and the API then checks roles. The Lambdas can read and write data but can't change the database's structure.
+CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so the browser sees one address. API Gateway refuses anyone who isn't signed in, except on `/api/health`, and the API then checks roles. The API and price checker sign in to the database as `pounce`, a user that can read and write rows but can't change tables.
 
 ### Build and deploy
 
@@ -75,6 +75,8 @@ Two GitHub Actions workflows keep testing apart from anything that can change AW
 - **Deploy** is started by hand, from `main` only. It uses the saved build that matches the latest code, so what was tested is what gets deployed. Choose "compare" to see the changes or "deploy" to make them. Afterwards it checks that the site and API answer.
 
 Deploy signs in to AWS with a short-lived login from GitHub, so there's no AWS key to store. An administrator creates its role once from `deploy/github-role.yaml`.
+
+When the setup code, its migrations or its settings change, the deployment runs a small setup Lambda before the new app code starts. It applies new migrations, waits for DSQL to finish building indexes, and gives the app's AWS roles access as `pounce`. No other part of the app can sign in as the database's `admin`. If setup fails, the deployment stops and AWS puts the old app back, but not the old tables. Every migration must therefore also work with the version of the app before it.
 
 ### Moving to the home lab
 
@@ -115,6 +117,7 @@ Pounce uses standard EF Core 10 with the AWS DSQL connector, not the AWS EF Core
 
 - Start every transaction as `REPEATABLE READ`, the only level DSQL accepts.
 - Retry the whole transaction when DSQL reports a write conflict (`40001`).
+- Keep Pounce's tables in a `pounce` schema, because AWS only documents giving a custom user access to a schema of its own.
 - Run each schema change as its own statement that is safe to repeat, and never run two migrations at once.
 - Wait for background index builds and constraint checks to finish before a deployment carries on.
 - To add a required column, add it as optional, set a default, fill in old rows, then add and validate a check.
@@ -502,7 +505,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 ### 3. Price checking
 
 - [ ] Add the source interfaces, the first source and manual entry: the interfaces and manual entry are done, and Canopy is waiting for its answers
-- [ ] Add listings, prices and the scheduled check: built and tested, and the tables still need creating on AWS
+- [ ] Add listings, prices and the scheduled check: built and tested, and the next deployment creates the tables
 - [ ] Stop checking listings that disappear, and spot a broken source
 - [ ] Work out price per item, including pack size and delivery
 - [ ] Add checks-per-listing and request limits

@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Pounce.Api/Pounce.Api.csproj" />
     <Project Path="src/Pounce.Core/Pounce.Core.csproj" />
+    <Project Path="src/Pounce.DatabaseSetup/Pounce.DatabaseSetup.csproj" />
     <Project Path="src/Pounce.Infrastructure/Pounce.Infrastructure.csproj" />
     <Project Path="src/Pounce.PriceChecker/Pounce.PriceChecker.csproj" />
     <Project Path="src/Pounce.Web/Pounce.Web.csproj" />

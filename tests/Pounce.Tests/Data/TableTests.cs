@@ -15,7 +15,7 @@ public sealed class DsqlTableTests(DsqlTestDatabase database) : TableTests(datab
     public async Task Half_finished_migration_can_run_again()
     {
         await using var connected = await ConnectAsync();
-        await connected.Database.ExecuteSqlAsync($"DROP INDEX ix_listing_shop_id", Stop);
+        await connected.Database.ExecuteSqlAsync($"DROP INDEX pounce.ix_listing_shop_id", Stop);
         await connected.Database.ExecuteSqlAsync($"DELETE FROM \"__EFMigrationsHistory\"", Stop);
 
         await connected.Database.MigrateAsync(Stop);
@@ -40,7 +40,7 @@ public abstract class TableTests(TestDatabase database) : IAsyncLifetime
     protected Task<PounceContext> ConnectAsync() => database.ConnectAsync(Stop);
 
     protected static async Task<List<string>> NamesOfIndexesAsync(PounceContext connected) =>
-        await connected.Database.SqlQuery<string>($"SELECT indexname::text AS \"Value\" FROM pg_indexes WHERE schemaname = 'public'").ToListAsync(Stop);
+        await connected.Database.SqlQuery<string>($"SELECT indexname::text AS \"Value\" FROM pg_indexes WHERE schemaname = 'pounce'").ToListAsync(Stop);
 
     [Fact]
     public async Task Migrations_are_up_to_date_with_the_code()
@@ -59,14 +59,14 @@ public abstract class TableTests(TestDatabase database) : IAsyncLifetime
         var columns = await connected.Database.SqlQuery<string>($"""
             SELECT c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN '' ELSE ' null' END AS "Value"
             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped AND c.relname <> '__EFMigrationsHistory'
+            WHERE n.nspname = 'pounce' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
             """).ToListAsync(Stop);
         Assert.Equal(
             tables.SelectMany(t => t.Columns.Select(c => $"{t.Name}.{c.Name} {c.StoreType}{(c.IsNullable ? " null" : "")}")).Order(),
             columns.Order());
 
         var indexes = tables.SelectMany(t => t.Indexes.Select(i => i.Name).Concat(t.UniqueConstraints.Select(u => u.Name)));
-        Assert.Equal(indexes.Order(), (await NamesOfIndexesAsync(connected)).Where(name => name != "PK___EFMigrationsHistory").Order());
+        Assert.Equal(indexes.Order(), (await NamesOfIndexesAsync(connected)).Order());
     }
 
     [Fact]

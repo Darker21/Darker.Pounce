@@ -5,7 +5,7 @@ set -euo pipefail
 summary=$1/Summary.json
 minimum=$2
 # Only startup code. What it runs is in Pounce.Core, which is checked.
-exceptions=' Pounce.PriceChecker '
+exceptions=' Pounce.PriceChecker Pounce.DatabaseSetup '
 failed=0
 
 for folder in src/*/; do

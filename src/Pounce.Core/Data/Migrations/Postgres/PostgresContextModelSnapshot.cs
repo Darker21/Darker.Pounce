@@ -17,6 +17,7 @@ namespace Pounce.Core.Data.Migrations.Postgres
         {
 #pragma warning disable 612, 618
             modelBuilder
+                .HasDefaultSchema("pounce")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
@@ -72,7 +73,7 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .IsUnique()
                         .HasDatabaseName("ix_listing_source_shop_id_external_id");
 
-                    b.ToTable("listing");
+                    b.ToTable("listing", "pounce");
                 });
 
             modelBuilder.Entity("Pounce.Core.Data.PricePoint", b =>
@@ -124,7 +125,7 @@ namespace Pounce.Core.Data.Migrations.Postgres
                     b.HasIndex("ListingId", "CheckedAt")
                         .HasDatabaseName("ix_price_point_listing_id_checked_at");
 
-                    b.ToTable("price_point");
+                    b.ToTable("price_point", "pounce");
                 });
 
             modelBuilder.Entity("Pounce.Core.Data.Shop", b =>
@@ -160,7 +161,7 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .IsUnique()
                         .HasDatabaseName("ix_shop_source_external_id");
 
-                    b.ToTable("shop");
+                    b.ToTable("shop", "pounce");
                 });
 
             modelBuilder.Entity("Pounce.Core.Data.Listing", b =>

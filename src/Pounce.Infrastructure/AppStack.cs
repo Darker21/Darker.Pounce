@@ -15,6 +15,7 @@ using Amazon.CDK.AWS.Scheduler;
 using Amazon.CDK.AWS.Scheduler.Targets;
 using Amazon.CDK.AwsApigatewayv2Authorizers;
 using Amazon.CDK.AwsApigatewayv2Integrations;
+using Amazon.CDK.Triggers;
 using Constructs;
 using Distribution = Amazon.CDK.AWS.CloudFront.Distribution;
 using Function = Amazon.CDK.AWS.Lambda.Function;
@@ -27,7 +28,7 @@ public sealed class AppStackProps : StackProps
 {
     public required DataStack Data { get; init; }
 
-    /// <summary>Holds the published web, api and price-checker folders.</summary>
+    /// <summary>Holds the published web, api, price-checker and database-setup folders.</summary>
     public required string PublishFolder { get; init; }
 }
 
@@ -48,6 +49,7 @@ public sealed class AppStack : Stack
 
         var apiFunction = AddFunction("Api", "Pounce.Api", "api", Duration.Seconds(29));
         var priceChecker = AddFunction("PriceChecker", "Pounce.PriceChecker", "price-checker", Duration.Minutes(5));
+        AddDatabaseSetup(apiFunction, priceChecker);
 
         // A missed round is picked up by the next one, so don't retry.
         _ = new Schedule(this, "PriceCheckSchedule", new ScheduleProps
@@ -111,7 +113,7 @@ public sealed class AppStack : Stack
         _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{website.DistributionDomainName}" });
     }
 
-    private Function AddFunction(string id, string assembly, string folder, Duration timeout)
+    private Function AddFunction(string id, string assembly, string folder, Duration timeout, string databaseAccess = "dsql:DbConnect")
     {
         var database = _props.Data.Database;
         var function = new Function(this, id, new FunctionProps
@@ -137,16 +139,45 @@ public sealed class AppStack : Stack
                 ["TELEMETRY_SIGNING_REGION"] = Region,
             },
         });
-        // Ordinary access only. Changing tables needs dsql:DbConnectAdmin, which the app never has.
+        // Changing tables needs dsql:DbConnectAdmin, which only the database setup has.
         function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
         {
-            Actions = ["dsql:DbConnect"],
+            Actions = [databaseAccess],
             Resources = [database.AttrResourceArn],
         }));
         // X-Ray writes to the log group as this function, so it needs both. The X-Ray action can't be limited to a resource.
         function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps { Actions = ["xray:PutTraceSegments"], Resources = ["*"] }));
         _traces.GrantWrite(function);
         return function;
+    }
+
+    /// <summary>
+    /// Updates the tables before any new app code starts. If it fails, so does the deployment. AWS then puts the old
+    /// app back but not the old tables, so every migration must also work with the version before it.
+    /// </summary>
+    private void AddDatabaseSetup(params Function[] app)
+    {
+        var setup = AddFunction("DatabaseSetup", "Pounce.DatabaseSetup", "database-setup", Duration.Minutes(10), "dsql:DbConnectAdmin");
+        setup.AddEnvironment("Database__User", "admin");
+        setup.AddEnvironment("Database__AwsRoles", string.Join(",", app.Select(function => function.Role!.RoleArn)));
+
+        var trigger = new Trigger(this, "RunDatabaseSetup", new TriggerProps
+        {
+            Handler = setup,
+            // Longer than the function has. Giving up sooner could start a second run while the first is still going.
+            Timeout = Duration.Minutes(11),
+        });
+        // Only the functions themselves wait. Their roles must exist first, so they can be linked to the database user.
+        foreach (var function in app) function.Node.DefaultChild!.Node.AddDependency(trigger);
+
+        // CDK's helper would otherwise keep its logs for ever.
+        var helperLogs = new LogGroup(this, "RunDatabaseSetupLogs", new LogGroupProps
+        {
+            Retention = RetentionDays.TWO_WEEKS,
+            RemovalPolicy = RemovalPolicy.DESTROY,
+        });
+        var helper = (CfnResource)Node.FindChild("AWSCDK.TriggerCustomResourceProviderCustomResourceProvider").Node.FindChild("Handler");
+        helper.AddPropertyOverride("LoggingConfig", new Dictionary<string, object> { ["LogGroup"] = helperLogs.LogGroupName });
     }
 
     private Bucket AddWebsiteFiles() =>
