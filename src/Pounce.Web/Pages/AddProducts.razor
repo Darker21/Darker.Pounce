@@ -107,7 +107,7 @@
             // A stray click outside would lose what they typed.
             new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = true });
         var result = await dialog.Result;
-        // It's drawn once more as it closes, which mustn't keep it again.
+        // Once it's closed, nothing may keep it again.
         open = false;
         await Drafts.ForgetUnfinishedAsync(_person);
         if (result is not { Canceled: false, Data: ProductDraft done }) return;
