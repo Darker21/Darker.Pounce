@@ -107,6 +107,23 @@ public class AddProductsTests : WebTest
         Assert.Equal([new ChosenMatch(Shop, "Amazon", Boxed)], saved.Matches);
     }
 
+    [Fact]
+    public void Match_they_already_watch_links_to_it_and_cannot_be_ticked()
+    {
+        var watch = new WatchedAs(Guid.NewGuid(), "My Ryzen");
+        _search.Answer = () => Found(Boxed with { Watched = watch }, Tray);
+        var page = Open();
+        Click(page, "Add product");
+
+        SearchFor(page, "ryzen");
+
+        Assert.Contains("You already watch this as", page.Markup);
+        var link = page.FindAll("a").Single(a => a.TextContent.Trim() == "My Ryzen");
+        // A new tab, because leaving this one would close the dialog.
+        Assert.Equal(($"products/{watch.Id}", "_blank"), (link.GetAttribute("href"), link.GetAttribute("target")));
+        Assert.Contains("Ryzen tray", Assert.Single(page.FindAll(".mud-checkbox")).TextContent);
+    }
+
     private const string Unfinished = "pounce-unfinished-person-1";
 
     /// <summary>Leaves the page part way through, as View does in some browsers, then opens it again.</summary>
