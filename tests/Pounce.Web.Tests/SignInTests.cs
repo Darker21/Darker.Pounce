@@ -69,6 +69,24 @@ public class SignInTests : WebTest
         Assert.Equal(1, Accounts.Asked);
     }
 
+    [Theory]
+    [InlineData("authentication/login")]
+    [InlineData("authentication/login-callback?code=abc&state=def")]
+    [InlineData("authentication/logout")]
+    public void Api_is_asked_only_after_signing_in_or_out_has_finished(string address)
+    {
+        // An expired login still counts as signed in here, and asking with it would start signing in all over again.
+        _signIn.SetAuthorized("owner@pounce.example");
+        Navigation.NavigateTo(address);
+        var layout = ShowLayout();
+        Assert.Equal(0, Accounts.Asked);
+
+        Navigation.NavigateTo("");
+        layout.Render(l => l.Add(x => x.Body, "<p>watch list</p>"));
+
+        Assert.Equal(1, Accounts.Asked);
+    }
+
     [Fact]
     public void Signed_out_person_has_no_account_menu_and_the_api_is_left_alone()
     {
