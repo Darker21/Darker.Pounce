@@ -1,0 +1,194 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pounce.Api.Alerts;
+using Pounce.Core.Data;
+using Pounce.Tests.Data;
+
+namespace Pounce.Tests.Alerts;
+
+public sealed class PostgresAlertEndpointsTests(ApiFactory factory, PostgresTestDatabase database)
+    : AlertEndpointsTests(factory, database), IClassFixture<ApiFactory>, IClassFixture<PostgresTestDatabase>;
+
+public sealed class DsqlAlertEndpointsTests(ApiFactory factory, DsqlTestDatabase database)
+    : AlertEndpointsTests(factory, database), IClassFixture<ApiFactory>, IClassFixture<DsqlTestDatabase>;
+
+public abstract class AlertEndpointsTests(ApiFactory factory, TestDatabase database) : IAsyncLifetime
+{
+    private static readonly DateTimeOffset Start = new(2030, 1, 1, 9, 0, 0, TimeSpan.Zero);
+    private readonly Shop _shop = new() { Name = "Amazon", Source = "test", ExternalId = "a" };
+
+    private static CancellationToken Stop => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        await database.EmptyAsync();
+        await SaveAsync(_shop);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Someone_new_has_no_alerts()
+    {
+        var list = await ListAsync();
+
+        Assert.Equal(0, list.Unread);
+        Assert.Empty(list.Latest);
+    }
+
+    [Fact]
+    public async Task Latest_ten_are_listed_newest_first_and_every_unread_one_is_counted()
+    {
+        var kettle = await WatchAsync("Kettle");
+        for (var day = 0; day < 12; day++) await AlertAsync(kettle, day, price: 100 - day);
+
+        var list = await ListAsync();
+
+        Assert.Equal(12, list.Unread);
+        Assert.Equal(Enumerable.Range(2, 10).Reverse().Select(day => 100m - day), list.Latest.Select(alert => alert.Price));
+        var newest = list.Latest[0];
+        Assert.Equal((kettle.Id, "Kettle", "Amazon", true, Start.AddDays(11), false),
+            (newest.WatchId, newest.Product, newest.Shop, newest.IncludesDelivery, newest.CreatedAt, newest.Read));
+    }
+
+    [Fact]
+    public async Task Opening_one_marks_only_that_one_as_read_and_keeps_when()
+    {
+        var kettle = await WatchAsync("Kettle");
+        var first = await AlertAsync(kettle, 0);
+        var second = await AlertAsync(kettle, 1);
+
+        Assert.Equal(HttpStatusCode.NoContent, await ReadAsync(first.Id));
+        var when = await ReadAtAsync(first.Id);
+        Assert.Equal(HttpStatusCode.NoContent, await ReadAsync(first.Id));
+
+        var list = await ListAsync();
+        Assert.Equal(1, list.Unread);
+        Assert.Equal([(second.Id, false), (first.Id, true)], list.Latest.Select(alert => (alert.Id, alert.Read)));
+        Assert.NotNull(when);
+        Assert.Equal(when, await ReadAtAsync(first.Id));
+    }
+
+    [Fact]
+    public async Task Marking_all_as_read_leaves_one_that_arrived_since()
+    {
+        var kettle = await WatchAsync("Kettle");
+        await AlertAsync(kettle, 0);
+        await AlertAsync(kettle, 1);
+        var seen = (await ListAsync()).Latest[0].CreatedAt;
+        var late = await AlertAsync(kettle, 2);
+
+        Assert.Equal(HttpStatusCode.NoContent, await ReadAllAsync(seen));
+
+        var list = await ListAsync();
+        Assert.Equal(1, list.Unread);
+        Assert.Equal(late.Id, Assert.Single(list.Latest, alert => !alert.Read).Id);
+    }
+
+    [Fact]
+    public async Task People_only_see_and_change_their_own()
+    {
+        var theirs = await AlertAsync(await WatchAsync("Theirs", "person-2"), 0);
+        var mine = await AlertAsync(await WatchAsync("Mine"), 0);
+
+        Assert.Equal(mine.Id, Assert.Single((await ListAsync()).Latest).Id);
+        Assert.Equal(HttpStatusCode.NotFound, await ReadAsync(theirs.Id));
+        Assert.Equal(HttpStatusCode.NotFound, await ReadAsync(Guid.NewGuid()));
+        await ReadAllAsync(Start.AddDays(1));
+
+        Assert.Equal(0, (await ListAsync()).Unread);
+        Assert.Equal(1, (await ListAsync("person-2")).Unread);
+    }
+
+    [Fact]
+    public async Task Alerts_for_a_stopped_product_are_hidden_until_it_is_put_back()
+    {
+        var kettle = await WatchAsync("Kettle");
+        await AlertAsync(kettle, 0);
+
+        await StopAsync(Start);
+        var stopped = await ListAsync();
+        Assert.Equal(0, stopped.Unread);
+        Assert.Empty(stopped.Latest);
+
+        await StopAsync(null);
+        Assert.Equal(1, (await ListAsync()).Unread);
+
+        async Task StopAsync(DateTimeOffset? when)
+        {
+            await using var connected = await database.ConnectAsync(Stop);
+            await connected.ProductWatches.ExecuteUpdateAsync(set => set.SetProperty(w => w.StoppedAt, when), Stop);
+        }
+    }
+
+    [Fact]
+    public async Task Person_without_a_role_is_refused()
+    {
+        var alert = await AlertAsync(await WatchAsync("Kettle"), 0);
+        var client = Client("person-1", "nobody");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/alerts", Stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/alerts/{alert.Id}/read", null, Stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/alerts/read-all", new ReadAllAlertsRequest(Start), Stop)).StatusCode);
+    }
+
+    private async Task<ProductWatch> WatchAsync(string name, string person = "person-1")
+    {
+        var owner = new User { LoginId = person };
+        var watch = new ProductWatch { OwnerId = owner.Id, Name = name, TargetPrice = 100, CreatedAt = Start, ExpiresAt = Start.AddDays(90) };
+        await SaveAsync(owner, watch);
+        return watch;
+    }
+
+    private async Task<Alert> AlertAsync(ProductWatch watch, int day, decimal price = 90)
+    {
+        var listing = new Listing { ShopId = _shop.Id, Source = "test", ExternalId = $"{Guid.NewGuid()}" };
+        var alert = new Alert
+        {
+            OwnerId = watch.OwnerId,
+            Type = AlertType.TargetPrice,
+            WatchId = watch.Id,
+            ListingId = listing.Id,
+            Price = price,
+            IncludesDelivery = true,
+            CreatedAt = Start.AddDays(day),
+        };
+        await SaveAsync(listing, alert);
+        return alert;
+    }
+
+    private async Task SaveAsync(params object[] rows)
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        connected.AddRange(rows);
+        await connected.SaveChangesAsync(Stop);
+    }
+
+    private async Task<DateTimeOffset?> ReadAtAsync(Guid id)
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        return (await connected.Alerts.SingleAsync(alert => alert.Id == id, Stop)).ReadAt;
+    }
+
+    private async Task<AlertList> ListAsync(string person = "person-1") => (await Client(person).GetFromJsonAsync<AlertList>("/api/alerts", Stop))!;
+
+    private async Task<HttpStatusCode> ReadAsync(Guid id) => (await Client().PostAsync($"/api/alerts/{id}/read", null, Stop)).StatusCode;
+
+    private async Task<HttpStatusCode> ReadAllAsync(DateTimeOffset upTo) =>
+        (await Client().PostAsJsonAsync("/api/alerts/read-all", new ReadAllAlertsRequest(upTo), Stop)).StatusCode;
+
+    private HttpClient Client(string person = "person-1", string group = "Member")
+    {
+        var client = factory.WithWebHostBuilder(host => host.ConfigureTestServices(services => services.AddSingleton<IPounceDatabase>(database))).CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.Token([group], person: person));
+        return client;
+    }
+}

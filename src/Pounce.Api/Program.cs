@@ -1,5 +1,6 @@
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using Pounce.Api.Alerts;
 using Pounce.Api.Login;
 using Pounce.Api.Products;
 using Pounce.Core.Data;
@@ -41,5 +42,6 @@ app.MapListProductWatches();
 app.MapShowProductWatch();
 app.MapStopProductWatch();
 app.MapRenewProductWatch();
+app.MapAlerts();
 
 app.Run();

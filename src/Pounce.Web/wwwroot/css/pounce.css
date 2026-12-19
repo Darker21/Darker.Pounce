@@ -27,6 +27,7 @@
 /* MudBlazor fixes these at 12px; our smallest text is 14px. */
 .pounce-chart text,
 .mud-input-helper-text,
+.pounce-unread,
 .mud-chip.mud-chip-size-small {
     font-size: .875rem;
 }
@@ -47,7 +48,7 @@
     overflow-wrap: anywhere;
 }
 
-.pounce-account .mud-icon-button {
+.pounce-round .mud-icon-button {
     min-width: 44px;
     min-height: 44px;
     border-radius: 50%;
@@ -101,6 +102,11 @@ summary.pounce-target {
     .mud-sm-table .mud-table-body .mud-table-cell::before {
         flex-shrink: 0;
     }
+}
+
+/* Wide enough to read on a computer, and never wider than a phone. */
+.pounce-tray {
+    width: min(24rem, calc(100vw - 2rem));
 }
 
 /* Dialogs fill the screen on phones. */
