@@ -16,7 +16,7 @@ public sealed class Stacks : IDisposable
 
     public Stacks()
     {
-        foreach (var folder in new[] { "api", "price-checker", "web/wwwroot" })
+        foreach (var folder in new[] { "api", "price-checker", "database-setup", "web/wwwroot" })
         {
             var path = Directory.CreateDirectory(Path.Combine(_folder, folder)).FullName;
             File.WriteAllText(Path.Combine(path, "placeholder.txt"), folder);
@@ -150,19 +150,47 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
-    public void App_cannot_change_the_database_structure()
+    public void Only_the_database_setup_can_change_tables()
     {
-        var policies = JsonSerializer.Serialize(stacks.App.ToJSON());
-        Assert.Contains("dsql:DbConnect", policies);
-        Assert.DoesNotContain("dsql:DbConnectAdmin", policies);
-        Assert.DoesNotContain("dsql:*", policies);
+        var access = Stacks.Find(stacks.App, "AWS::IAM::Policy").ToDictionary(
+            policy => (string)policy["Roles"]![0]!["Ref"]!,
+            policy => policy["PolicyDocument"]!["Statement"]!.AsArray()
+                .SelectMany(s => s!["Action"] is JsonArray several ? several.Select(a => (string)a!) : [(string)s["Action"]!])
+                .Where(action => action.StartsWith("dsql:") || action == "*").ToList())
+            .Where(role => role.Value.Count > 0).ToList();
+
+        Assert.Equal(3, access.Count);
+        Assert.All(access, role => Assert.Equal([role.Key.StartsWith("DatabaseSetup") ? "dsql:DbConnectAdmin" : "dsql:DbConnect"], role.Value));
+    }
+
+    [Fact]
+    public void Tables_are_updated_before_new_app_code_starts()
+    {
+        var resources = JsonSerializer.SerializeToNode(stacks.App.ToJSON())!["Resources"]!.AsObject();
+        var trigger = Assert.Single(resources, r => (string?)r.Value!["Type"] == "Custom::Trigger");
+        var functions = resources.Where(r => (string?)r.Value!["Type"] == "AWS::Lambda::Function").ToList();
+
+        foreach (var handler in new[] { "Pounce.Api", "Pounce.PriceChecker" })
+        {
+            var function = functions.Single(f => (string?)f.Value!["Properties"]!["Handler"] == handler).Value!;
+            Assert.Contains(trigger.Key, function["DependsOn"]!.AsArray().Select(d => (string?)d));
+        }
+
+        // Both must be linked to the database user, or the app couldn't sign in.
+        var setup = functions.Single(f => (string?)f.Value!["Properties"]!["Handler"] == "Pounce.DatabaseSetup").Value!["Properties"]!;
+        var settings = setup["Environment"]!["Variables"]!;
+        Assert.Equal("admin", (string?)settings["Database__User"]);
+        Assert.Contains("ApiServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
+        Assert.Contains("PriceCheckerServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
+        // Giving up before it has finished could start it twice.
+        Assert.True(int.Parse((string)trigger.Value!["Properties"]!["Timeout"]!) > 1000 * (int)setup["Timeout"]!);
     }
 
     [Fact]
     public void App_sends_traces_to_our_own_log_group()
     {
         var functions = Stacks.Find(stacks.App, "AWS::Lambda::Function").Where(f => ((string?)f["Handler"])!.StartsWith("Pounce.")).ToList();
-        Assert.Equal(2, functions.Count);
+        Assert.Equal(3, functions.Count);
         Assert.All(functions, function =>
         {
             var settings = function["Environment"]!["Variables"]!;

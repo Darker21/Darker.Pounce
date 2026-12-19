@@ -61,7 +61,9 @@ public sealed class DsqlTestDatabase : TestDatabase
         .WithPortBinding(5432, assignRandomHostPort: true)
         .Build();
 
-    protected override PounceContext Connect() => new DsqlContext(DsqlContext.Options(new NpgsqlConnection(
-        $"Host={Container.Hostname};Port={Container.GetMappedPublicPort(5432)};Username=admin;Password=unused;" +
+    protected override PounceContext Connect() => ConnectAs("admin");
+
+    public PounceContext ConnectAs(string user) => new DsqlContext(DsqlContext.Options(new NpgsqlConnection(
+        $"Host={Container.Hostname};Port={Container.GetMappedPublicPort(5432)};Username={user};Password=unused;" +
         "Database=postgres;SSL Mode=Require;No Reset On Close=true")));
 }

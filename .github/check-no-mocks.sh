@@ -6,7 +6,7 @@ folder=$1
 mocks='localhost:8090|mock-oauth2-server|pounce\.example'
 found=0
 
-for part in api price-checker web; do
+for part in api database-setup price-checker web; do
   if [ -z "$(ls -A "$folder/$part" 2>/dev/null)" ]; then
     echo "::error::$folder/$part is missing or empty, so it can't be checked."
     exit 1

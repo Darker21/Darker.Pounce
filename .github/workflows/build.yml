@@ -91,6 +91,7 @@ jobs:
           others=0
           { dotnet publish src/Pounce.Api -c Release -o artifacts/publish/api &&
             dotnet publish src/Pounce.PriceChecker -c Release -o artifacts/publish/price-checker &&
+            dotnet publish src/Pounce.DatabaseSetup -c Release -o artifacts/publish/database-setup &&
             dotnet build src/Pounce.Infrastructure; } || others=$?
           website=0
           wait "$web" || website=$?
