@@ -214,6 +214,16 @@ The data is relational and the volume is small: 200 listings checked four times 
 
 Pack size sits on `WatchListing`, so one person’s correction can’t change someone else’s prices.
 
+### Price per item
+
+Targets, alerts and the watch list all use the price of one item when you buy a single pack:
+
+> (price + delivery) / pack size, rounded to the nearest penny
+
+- Delivery is paid once, so it's added before dividing.
+- If delivery isn't known, the price leaves it out and says so. It's never treated as free.
+- The rounded price is the one compared with a target, so what people see always agrees with what Pounce does.
+
 ## Watches and shop groups
 
 ### Adding products
@@ -508,7 +518,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [ ] Add the source interfaces, the first source and manual entry: the interfaces and manual entry are done, and Canopy is waiting for its answers
 - [x] Add listings, prices and the scheduled check
 - [x] Check listings that disappear less often
-- [ ] Work out price per item, including pack size and delivery
+- [x] Work out price per item, including pack size and delivery
 - [ ] Add checks-per-listing and request limits
 - [ ] Add the budget check around every paid request, with a pause at 100%
 - [ ] Add the second source
