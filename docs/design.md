@@ -192,7 +192,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | `User` | Id, login provider ID, email | The app’s own ID is used everywhere else |
-| `PriceSource` | Key, enabled, default and maximum checks per day, request limit, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
+| `PriceSource` | Key, enabled, default and maximum checks per day, request limit, free requests, billing day, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
 | `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
@@ -202,10 +202,10 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
 | `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing |
 | `PricePoint` | Listing, time, price, currency, delivery, stock, condition, seller | Blank delivery or stock means unknown |
-| `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | One for the platform, one per paid source |
-| `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request |
+| `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | Added with the Budget page in milestone 6 |
+| `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
-| `SourceUsage` | Source, month, requests made | One row per source and month. Updated before each request to a source with a limit |
+| `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
 | `Alert` | `OwnerId`, type, watch, listing, price, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
@@ -293,33 +293,32 @@ The next check is set before the price is requested, so two rounds at once can't
 | --- | --- | --- |
 | Checks per listing | Stops one item being checked too often | Canopy 1 a day; Awin 1 a day |
 | Requests per source | Protects free or quota-based sources | Canopy 100 a month on the free plan; 1,000 a month (about $9) if pay as you go is turned on |
-| Money per source and in total | Caps the bill | £10 a month in total |
+| Money in total | Caps the bill | £10 a month |
 
 Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. “Check now” counts towards every limit and has a cooldown.
 
-Requests are counted by calendar month, in UTC. Each is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until the next month.
+Requests are counted by billing period, in UTC. Each source has its own billing day, and a shorter month uses its last day instead. Each request is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until its next billing period.
+
+Free requests left is the source's free requests minus the count, so it isn't stored. It only includes requests Pounce made, not others made with the same key.
 
 ### Budget check
 
-The cost is reserved before the call, for both the source and the platform, in one transaction:
+The source's request count and the cost are reserved before the call, in one transaction. The count decides whether the request is free, and only paid ones add a cost. A running count is used because counting rows in a ledger first would let two requests at once both take the last free one. This is the cost:
 
 ```sql
-INSERT INTO budget_usage (scope, month, spent_gbp)
-SELECT scope, @month, 0 FROM budget WHERE scope = @scope
-ON CONFLICT (scope, month) DO NOTHING;
-
-UPDATE budget_usage AS u
-SET    spent_gbp = u.spent_gbp + @cost
-FROM   budget AS b
-WHERE  u.scope = @scope AND u.month = @month
-  AND  b.scope = u.scope AND NOT b.paused
-  AND  u.spent_gbp + @cost <=
-       CASE WHEN b.limit_starts_at <= now() THEN b.limit_gbp ELSE b.previous_limit_gbp END;
+INSERT INTO budget_usage AS u (scope, month, spent_gbp)
+SELECT 'total', @month, @cost WHERE @cost <= @limit
+ON CONFLICT (scope, month) DO UPDATE SET spent_gbp = u.spent_gbp + @cost
+WHERE u.spent_gbp + @cost <= @limit;
 ```
 
-The first paid request of a month creates that month's row, so no monthly job is needed. If either update changes no row, the transaction is rolled back and the request isn’t made. That covers a limit that's reached, a paused budget and a missing one.
+The £10 covers sources with different billing days, so it keeps to calendar months. The first paid request of a month creates that month's row, so no monthly job is needed. If either reservation changes no row, the transaction is rolled back and the request isn’t made. A request refused for its cost doesn't use up one of the source's requests.
 
-Make the paid request only after the transaction has committed. On DSQL, two reservations at once can conflict, so retry the whole transaction. In the database test, 30 requests at once never overspent. That test used a simpler version of this SQL, so repeat it on DSQL with this one.
+Make the paid request only after the transaction has committed. On DSQL, two reservations at once can conflict, so retry the whole transaction.
+
+A source doesn't need a budget of its own, because its monthly request limit already caps what it can cost. Every paid source should therefore have one.
+
+Until milestone 6, the £10 limit and each source's costs and free requests are set in code. The `Budget` table, pausing by hand, and the rules below for raising and lowering a limit arrive with the Budget page.
 
 - **Budget used up:** paid checks pause until the month resets or the limit is raised. Free sources carry on.
 - **Budget can’t be read:** no paid calls are made.
@@ -524,7 +523,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Check listings that disappear less often
 - [x] Work out price per item, including pack size and delivery
 - [x] Add checks-per-listing and request limits
-- [ ] Add the budget check around every paid request, with a pause at 100%
+- [x] Add the budget check around every paid request, with a pause at 100%
 - [ ] Add the second source
 
 **Done when** prices are recorded daily for a week without going over budget.
@@ -556,7 +555,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 6. Budgets and undo
 
-- [ ] Build the Budget page: summary, edit, pause and history
+- [ ] Build the Budget page: summary, edit, pause and history. Move the limit from code to the `Budget` table
 - [ ] Add the shared undo table, endpoint and toast
 - [ ] Add undo for stopping a watch and for budget changes
 
@@ -579,6 +578,7 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 - [ ] Rules for lowest in N days and percentage below usual price
 - [ ] Slow paid checks at 80%, and estimate cost when adding a watch
 - [ ] Spend chart and forecast
+- [ ] Request ledger: a row for every request with its source, time and cost, saved alongside the running count, to compare with bills
 - [ ] Admin screens for shops, groups and source limits
 - [ ] Expiry reminders and a limit on active watches per user
 - [ ] Duplicate a row when adding products

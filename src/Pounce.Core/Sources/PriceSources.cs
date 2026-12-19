@@ -18,6 +18,9 @@ public sealed class PriceSources : IPriceSources
     /// <summary>The rest of a source's monthly limit is kept for searches.</summary>
     private const int PercentForChecks = 80;
 
+    /// <summary>The most all sources can cost together in a calendar month, in pounds.</summary>
+    private const decimal MonthlyBudget = 10;
+
     private readonly Dictionary<string, IPriceSource> _sources;
     private readonly IPounceDatabase _databases;
     private readonly TimeProvider _clock;
@@ -42,12 +45,8 @@ public sealed class PriceSources : IPriceSources
 
         try
         {
-            // If the count can't be read, this throws and the request isn't made.
-            if (reader.MonthlyRequests is { } limit && !await ReserveAsync(source, limit * PercentForChecks / 100, cancellationToken))
-            {
-                _logger.LogWarning("{Source} has used its price checks for this month", source);
-                return new PriceResult.RateLimited();
-            }
+            // If the count or the budget can't be read, this throws and the request isn't made.
+            if (!await ReserveAsync(reader, cancellationToken)) return new PriceResult.RateLimited();
             return await reader.GetPriceAsync(listing, cancellationToken);
         }
         catch (Exception problem) when (!cancellationToken.IsCancellationRequested)
@@ -59,17 +58,57 @@ public sealed class PriceSources : IPriceSources
         }
     }
 
-    /// <summary>Counts a request before it's made. It's one statement, so requests at the same time can't pass the limit.</summary>
-    private async Task<bool> ReserveAsync(string source, int most, CancellationToken cancellationToken)
+    /// <summary>
+    /// Counts a request and its cost before it's made. Both are saved together or not at all, and each is checked and
+    /// changed in one statement, so requests at the same time can't pass either limit.
+    /// </summary>
+    private async Task<bool> ReserveAsync(IPriceSource source, CancellationToken cancellationToken)
     {
-        var today = _clock.GetUtcNow();
+        if (source is { MonthlyRequests: null, CostPerRequest: 0 }) return true;
+
+        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var period = PeriodStart(today, source.BillingDay);
+        // The budget covers sources with different billing days, so it keeps to calendar months.
         var month = new DateOnly(today.Year, today.Month, 1);
+        var most = source.MonthlyRequests is { } limit ? limit * PercentForChecks / 100 : int.MaxValue;
         await using var database = await _databases.ConnectAsync(cancellationToken);
-        // EF Core doesn't retry SQL written by hand, and DSQL refuses writes that clash.
-        return await database.Database.CreateExecutionStrategy().ExecuteAsync(token => database.Database.ExecuteSqlAsync($"""
-            INSERT INTO pounce.source_usage AS u (source, month, requests)
-            SELECT {source}, {month}, 1 WHERE {most} > 0
-            ON CONFLICT (source, month) DO UPDATE SET requests = u.requests + 1 WHERE u.requests < {most}
-            """, token), cancellationToken) == 1;
+        // DSQL refuses writes that clash, sometimes only at the end, so the whole transaction is tried again.
+        return await database.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(token);
+            // Returns nothing once the limit is reached.
+            var made = await database.Database.SqlQuery<int>($"""
+                INSERT INTO pounce.source_usage AS u (source, period_start, requests)
+                SELECT {source.Key}, {period}, 1 WHERE {most} > 0
+                ON CONFLICT (source, period_start) DO UPDATE SET requests = u.requests + 1 WHERE u.requests < {most}
+                RETURNING u.requests AS "Value"
+                """).ToListAsync(token);
+            if (made.Count == 0)
+            {
+                _logger.LogWarning("{Source} has used its price checks for this billing period", source.Key);
+                return false;
+            }
+            if (source.CostPerRequest != 0 && made[0] > source.FreeRequests && await database.Database.ExecuteSqlAsync($"""
+                INSERT INTO pounce.budget_usage AS u (scope, month, spent_gbp)
+                SELECT {BudgetUsage.Total}, {month}, {source.CostPerRequest} WHERE {source.CostPerRequest} <= {MonthlyBudget}
+                ON CONFLICT (scope, month) DO UPDATE SET spent_gbp = u.spent_gbp + {source.CostPerRequest}
+                WHERE u.spent_gbp + {source.CostPerRequest} <= {MonthlyBudget}
+                """, token) == 0)
+            {
+                _logger.LogWarning("{Source} wasn't asked, because this month's budget is used up", source.Key);
+                return false;
+            }
+            await transaction.CommitAsync(token);
+            return true;
+        }, cancellationToken);
+    }
+
+    internal static DateOnly PeriodStart(DateOnly today, int billingDay)
+    {
+        var start = InMonthOf(today);
+        return start <= today ? start : InMonthOf(today.AddMonths(-1));
+
+        DateOnly InMonthOf(DateOnly date) =>
+            new(date.Year, date.Month, Math.Min(billingDay, DateTime.DaysInMonth(date.Year, date.Month)));
     }
 }

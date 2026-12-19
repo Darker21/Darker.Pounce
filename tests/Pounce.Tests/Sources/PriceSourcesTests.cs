@@ -48,14 +48,16 @@ public class PriceSourcesTests
         Assert.Equal("Reading a price from broken failed: HttpRequestException", Assert.Single(log.Lines));
     }
 
-    [Fact]
-    public async Task Source_with_a_limit_is_not_asked_when_its_count_cannot_be_read()
+    [Theory]
+    [InlineData(100, 0)]
+    [InlineData(null, 0.01)]
+    public async Task Source_with_a_limit_or_a_cost_is_not_asked_when_the_database_cannot_be_read(int? limit, double cost)
     {
-        var limited = new FakePriceSource("limited", Price) { MonthlyRequests = 100 };
+        var source = new FakePriceSource("shop", Price) { MonthlyRequests = limit, CostPerRequest = (decimal)cost };
 
-        Assert.IsType<PriceResult.Failed>(await With(limited).GetPriceAsync("limited", Headphones, Stop));
+        Assert.IsType<PriceResult.Failed>(await With(source).GetPriceAsync("shop", Headphones, Stop));
 
-        Assert.Empty(limited.Asked);
+        Assert.Empty(source.Asked);
     }
 
     [Fact]
@@ -82,6 +84,21 @@ public class PriceSourcesTests
     [InlineData("manual")]
     public async Task Source_that_cannot_be_read_fails(string key) =>
         Assert.IsType<PriceResult.Failed>(await With(new ManualEntry()).GetPriceAsync(key, Headphones, Stop));
+
+    [Theory]
+    [InlineData("2026-12-18", 1, "2026-12-01")]
+    [InlineData("2026-12-18", 18, "2026-12-18")]
+    [InlineData("2026-12-18", 19, "2026-11-19")]
+    [InlineData("2027-01-13", 14, "2026-12-14")]
+    // Shorter months use their last day.
+    [InlineData("2027-02-27", 31, "2027-01-31")]
+    [InlineData("2027-02-28", 31, "2027-02-28")]
+    [InlineData("2027-03-30", 31, "2027-02-28")]
+    [InlineData("2028-02-29", 30, "2028-02-29")]
+    public void Billing_period_starts_on_the_latest_billing_day(string today, int billingDay, string expected) =>
+        Assert.Equal(Day(expected), PriceSources.PeriodStart(Day(today), billingDay));
+
+    private static DateOnly Day(string date) => DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     public void Two_sources_cannot_share_a_key() =>
