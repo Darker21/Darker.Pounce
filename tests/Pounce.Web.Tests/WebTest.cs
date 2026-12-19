@@ -35,6 +35,7 @@ public sealed class FakeWatches : IProductWatches
         return Task.FromResult(Answer(products));
     }
 
+    public Func<Task<bool>>? Stopping { get; set; }
     public bool CanStop { get; set; } = true;
     public bool? CanUndo { get; set; } = true;
     public List<string> Changes { get; } = [];
@@ -42,7 +43,7 @@ public sealed class FakeWatches : IProductWatches
     public Task<bool> StopAsync(Guid id)
     {
         Changes.Add($"stop {id}");
-        return Task.FromResult(CanStop);
+        return Stopping?.Invoke() ?? Task.FromResult(CanStop);
     }
 
     public Task<bool?> UndoStopAsync(Guid id)

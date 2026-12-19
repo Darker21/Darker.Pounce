@@ -153,6 +153,113 @@ public class WatchListTests : WebTest
         Assert.Contains(expected, page.Markup);
     }
 
+    private void Answer(params WatchSummary[] watches) => Watches.List = () => Task.FromResult<IReadOnlyList<WatchSummary>?>(watches);
+
+    [Fact]
+    public void Refresh_shows_the_latest_list_and_says_so()
+    {
+        var page = OpenWithToasts(Named("Flask"));
+        Answer(Named("Flask"), Named("Kettle"));
+
+        Press(page, "Refresh");
+
+        Assert.Equal(["Flask", "Kettle"], Names(page));
+        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.StartsWith("Refreshed at ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Failed_refresh_keeps_the_list_and_explains()
+    {
+        var page = OpenWithToasts(Named("Flask"));
+        Watches.List = () => Task.FromResult<IReadOnlyList<WatchSummary>?>(null);
+
+        Press(page, "Refresh");
+
+        Assert.Equal(["Flask"], Names(page));
+        Assert.Contains("couldn’t refresh your watch list", page.Find("[role=alert]").TextContent);
+        Assert.DoesNotContain("Refreshed at", page.Markup);
+    }
+
+    [Fact]
+    public void Pressing_refresh_twice_asks_once()
+    {
+        var page = OpenWithToasts(Named("Flask"));
+        var asked = 0;
+        Watches.List = () =>
+        {
+            asked++;
+            return new TaskCompletionSource<IReadOnlyList<WatchSummary>?>().Task;
+        };
+
+        Press(page, "Refresh");
+        Press(page, "Refresh");
+
+        Assert.Equal(1, asked);
+        Assert.Equal(["Flask"], Names(page));
+    }
+
+    [Fact]
+    public void Refresh_that_started_before_a_stop_does_not_bring_it_back()
+    {
+        WatchSummary flask = Named("Flask"), kettle = Named("Kettle");
+        var page = OpenWithToasts(flask, kettle);
+        var old = new TaskCompletionSource<IReadOnlyList<WatchSummary>?>();
+        Watches.List = () => old.Task;
+        Press(page, "Refresh");
+        Press(page, "Stop watching Kettle");
+        Answer(flask);
+
+        old.SetResult([flask, kettle]);
+
+        page.WaitForAssertion(() => Assert.Contains("Refreshed at", page.Markup));
+        Assert.Equal(["Flask"], Names(page));
+    }
+
+    [Fact]
+    public void Refresh_during_a_stop_still_leaves_a_way_to_undo_it()
+    {
+        WatchSummary flask = Named("Flask"), kettle = Named("Kettle");
+        var page = OpenWithToasts(kettle, flask);
+        var stopping = new TaskCompletionSource<bool>();
+        Watches.Stopping = () => stopping.Task;
+        Press(page, "Stop watching Kettle");
+        Press(page, "Stop watching Kettle");
+        Answer(flask);
+        Press(page, "Refresh");
+
+        stopping.SetResult(true);
+        page.WaitForAssertion(() => Assert.Contains("Stopped watching Kettle", page.Markup));
+        Press(page, "Undo");
+
+        Assert.Equal(["Kettle", "Flask"], Names(page));
+        Assert.Equal([$"stop {kettle.Id}", $"undo {kettle.Id}"], Watches.Changes);
+    }
+
+    [Fact]
+    public void Undo_after_a_refresh_does_not_show_it_twice()
+    {
+        var kettle = Named("Kettle");
+        var page = OpenWithToasts(kettle, Named("Flask"));
+        Press(page, "Stop watching Kettle");
+        Answer(kettle, Named("Flask"));
+        Press(page, "Refresh");
+
+        Press(page, "Undo");
+
+        Assert.Equal(["Kettle", "Flask"], Names(page));
+    }
+
+    [Fact]
+    public void List_that_is_empty_after_a_refresh_says_so()
+    {
+        var page = OpenWithToasts(Named("Flask"));
+        Answer();
+
+        Press(page, "Refresh");
+
+        Assert.Contains("No products yet", page.Markup);
+    }
+
     [Fact]
     public void Loading_is_announced_and_never_looks_like_an_empty_list()
     {
@@ -161,7 +268,7 @@ public class WatchListTests : WebTest
 
         var page = Render<Home>();
 
-        Assert.Equal("Loading your watch list", page.Find("[role=status]").TextContent);
+        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent == "Loading your watch list");
         Assert.DoesNotContain("No products yet", page.Markup);
         answer.SetResult([Kettle()]);
         page.WaitForAssertion(() => Assert.Contains("Kettle", Cell(page, "Product")));
