@@ -3,12 +3,15 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Pounce.Api.Login;
 using Pounce.Core.Users;
 
 namespace Pounce.Tests.Login;
@@ -84,9 +87,14 @@ public class LoginTests(ApiFactory factory) : IClassFixture<ApiFactory>
     [InlineData("Development", "http://localhost:8090/pounce", true)]
     public void Mock_login_server_only_works_in_development(string environment, string authority, bool starts)
     {
-        using var api = new ApiFactory().WithWebHostBuilder(host => host.UseEnvironment(environment).UseSetting("Login:Authority", authority));
+        // Runs the same startup check as the real app, but without a web server. A server that refuses to start can shut down
+        // before the test reads why, which failed now and then.
+        var builder = WebApplication.CreateEmptyBuilder(new() { EnvironmentName = environment });
+        builder.Configuration.AddInMemoryCollection([new("Login:Authority", authority), new("Login:ClientId", ApiFactory.ClientId)]);
+        builder.Services.AddPounceLogin();
+        using var services = builder.Services.BuildServiceProvider();
 
-        var problem = Record.Exception(() => api.CreateClient());
+        var problem = Record.Exception(() => services.GetRequiredService<IStartupValidator>().Validate());
 
         if (starts) Assert.Null(problem);
         else Assert.Contains("Authority", Assert.IsType<OptionsValidationException>(problem).Message);
