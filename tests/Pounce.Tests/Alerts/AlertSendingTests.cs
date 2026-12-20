@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Amazon.CognitoIdentityProvider;
 using Amazon.CognitoIdentityProvider.Model;
@@ -13,18 +14,19 @@ using Pounce.Tests.Data;
 
 namespace Pounce.Tests.Alerts;
 
-public sealed class PostgresEmailChannelTests(PostgresTestDatabase database)
-    : EmailChannelTests(database), IClassFixture<PostgresTestDatabase>;
+public sealed class PostgresAlertSendingTests(PostgresTestDatabase database)
+    : AlertSendingTests(database), IClassFixture<PostgresTestDatabase>;
 
-public sealed class DsqlEmailChannelTests(DsqlTestDatabase database)
-    : EmailChannelTests(database), IClassFixture<DsqlTestDatabase>;
+public sealed class DsqlAlertSendingTests(DsqlTestDatabase database)
+    : AlertSendingTests(database), IClassFixture<DsqlTestDatabase>;
 
-public abstract class EmailChannelTests(TestDatabase database) : IAsyncLifetime
+public abstract class AlertSendingTests(TestDatabase database) : IAsyncLifetime
 {
     private static readonly DateTimeOffset Start = new(2030, 1, 1, 9, 0, 0, TimeSpan.Zero);
     private readonly Shop _shop = new() { Name = "Amazon", Source = "test", ExternalId = "amazon" };
     private readonly FakeDirectory _directory = new();
     private readonly FakeEmail _email = new();
+    private readonly FakeDiscord _discord = new();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -88,7 +90,7 @@ public abstract class EmailChannelTests(TestDatabase database) : IAsyncLifetime
         await SendAsync(delivery);
 
         Assert.Empty(_email.Sent);
-        Assert.Equal((DeliveryStatus.Failed, 0), ((await DeliveryStatusAsync(delivery)).Status, (await DeliveryStatusAsync(delivery)).Attempts));
+        Assert.Equal((DeliveryStatus.Failed, 1), ((await DeliveryStatusAsync(delivery)).Status, (await DeliveryStatusAsync(delivery)).Attempts));
     }
 
     [Fact]
@@ -101,6 +103,52 @@ public abstract class EmailChannelTests(TestDatabase database) : IAsyncLifetime
 
         var saved = await DeliveryStatusAsync(delivery);
         Assert.Equal((DeliveryStatus.Published, 1), (saved.Status, saved.Attempts));
+    }
+
+    [Fact]
+    public async Task Discord_alert_is_posted_to_the_connected_channel_once()
+    {
+        var (watch, delivery) = await DeliveryAsync(
+            new Alert { OwnerId = Guid.Empty, Type = AlertType.TargetPrice, Price = 19.5m, IncludesDelivery = true, CreatedAt = Start },
+            channel: ChannelType.Discord, settings: "locked:https://discord.com/api/webhooks/1/secret");
+
+        await SendAsync(delivery);
+        await SendAsync(delivery);
+
+        var posted = Assert.Single(_discord.Requests);
+        Assert.Equal("https://discord.com/api/webhooks/1/secret", posted.Address);
+        using var body = JsonDocument.Parse(posted.Body);
+        Assert.Equal($"**Kettle is down to £19.50**\nKettle reached your target: £19.50 at Amazon.\nhttps://pounce.example/products/{watch.Id}",
+            body.RootElement.GetProperty("content").GetString());
+        Assert.Equal(0, body.RootElement.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength());
+        Assert.Equal(DeliveryStatus.Sent, (await DeliveryStatusAsync(delivery)).Status);
+        Assert.Empty(_email.Sent);
+    }
+
+    [Fact]
+    public async Task Deleted_discord_webhook_fails_without_trying_again()
+    {
+        _discord.Answer = HttpStatusCode.NotFound;
+        var (_, delivery) = await DeliveryAsync(new Alert { OwnerId = Guid.Empty, Type = AlertType.TargetPrice, Price = 19, CreatedAt = Start },
+            channel: ChannelType.Discord, settings: "locked:https://discord.com/api/webhooks/1/secret");
+
+        await SendAsync(delivery);
+        await SendAsync(delivery);
+
+        Assert.Single(_discord.Requests);
+        Assert.Equal((DeliveryStatus.Failed, 1), ((await DeliveryStatusAsync(delivery)).Status, (await DeliveryStatusAsync(delivery)).Attempts));
+    }
+
+    [Fact]
+    public async Task Destination_turned_off_since_it_was_published_is_not_sent()
+    {
+        var (_, delivery) = await DeliveryAsync(new Alert { OwnerId = Guid.Empty, Type = AlertType.TargetPrice, Price = 19, CreatedAt = Start },
+            channel: ChannelType.Discord, settings: "locked:https://discord.com/api/webhooks/1/secret", enabled: false);
+
+        await SendAsync(delivery);
+
+        Assert.Empty(_discord.Requests);
+        Assert.Equal(DeliveryStatus.Failed, (await DeliveryStatusAsync(delivery)).Status);
     }
 
     [Fact]
@@ -162,12 +210,14 @@ public abstract class EmailChannelTests(TestDatabase database) : IAsyncLifetime
     private Task SendAsync(Guid delivery)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Website:Address"] = "https://pounce.example/" }).Build();
-        return new EmailChannel(database, _directory, _email, new StoppedClock(Start.AddHours(1)), configuration, NullLogger<EmailChannel>.Instance)
+        IAlertChannel[] channels = [new EmailChannel(_directory, _email), new DiscordChannel(new Discord(new HttpClient(_discord)), new FakeBox())];
+        return new AlertSender(database, channels, new StoppedClock(Start.AddHours(1)), configuration, NullLogger<AlertSender>.Instance)
             .SendAsync(delivery, Stop);
     }
 
     /// <summary>A watch called Kettle at one shop, plus this many other shops still checked daily and one that's gone.</summary>
-    private async Task<(ProductWatch Watch, Guid Delivery)> DeliveryAsync(Alert template, int otherShops = 0)
+    private async Task<(ProductWatch Watch, Guid Delivery)> DeliveryAsync(
+        Alert template, int otherShops = 0, ChannelType channel = ChannelType.Email, string? settings = null, bool enabled = true)
     {
         var owner = new User { LoginId = "login-1" };
         var watch = new ProductWatch { OwnerId = owner.Id, Name = "Kettle", TargetPrice = 20, CreatedAt = Start, ExpiresAt = Start.AddDays(90) };
@@ -184,7 +234,16 @@ public abstract class EmailChannelTests(TestDatabase database) : IAsyncLifetime
             IncludesDelivery = template.IncludesDelivery,
             CreatedAt = template.CreatedAt,
         };
-        var destination = new NotificationDestination { OwnerId = owner.Id, Type = ChannelType.Email, Name = "Email", IsDefault = true, CreatedAt = Start };
+        var destination = new NotificationDestination
+        {
+            OwnerId = owner.Id,
+            Type = channel,
+            Name = channel.ToString(),
+            Settings = settings,
+            IsDefault = true,
+            Enabled = enabled,
+            CreatedAt = Start,
+        };
         var delivery = new NotificationDelivery { OwnerId = owner.Id, AlertId = alert.Id, DestinationId = destination.Id, Status = DeliveryStatus.Published };
         await SaveAsync([owner, watch, listing, .. others, alert, destination, delivery,
             .. others.Prepend(listing).Select(l => new WatchListing { OwnerId = owner.Id, WatchId = watch.Id, ListingId = l.Id, PackSize = 1 })]);
@@ -207,6 +266,25 @@ public abstract class EmailChannelTests(TestDatabase database) : IAsyncLifetime
     private sealed class StoppedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FakeBox : ISecretBox
+    {
+        public Task<string> LockAsync(string secret, Guid ownerId, CancellationToken cancellationToken) => Task.FromResult($"locked:{secret}");
+
+        public Task<string> OpenAsync(string locked, Guid ownerId, CancellationToken cancellationToken) => Task.FromResult(locked["locked:".Length..]);
+    }
+
+    private sealed class FakeDiscord : HttpMessageHandler
+    {
+        public HttpStatusCode Answer { get; set; } = HttpStatusCode.NoContent;
+        public List<(string Address, string Body)> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add((request.RequestUri!.ToString(), await request.Content!.ReadAsStringAsync(cancellationToken)));
+            return new HttpResponseMessage(Answer);
+        }
     }
 
     private sealed class FakeDirectory : IUserDirectory

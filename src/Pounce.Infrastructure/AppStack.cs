@@ -40,6 +40,7 @@ public sealed class AppStackProps : StackProps
 public sealed class AppStack : Stack
 {
     private const string CanopyKey = "/pounce/canopy-api-key";
+    private const string DiscordSecret = "/pounce/discord-client-secret";
 
     /// <summary>The same as SnsAlertPublisher.ChannelAttribute. This project can't use Pounce.Core.</summary>
     private const string SnsAlertChannel = "channel";
@@ -74,7 +75,7 @@ public sealed class AppStack : Stack
         var alerts = new Topic(this, "Alerts", new TopicProps { EnforceSSL = true });
         alerts.GrantPublish(priceChecker);
         priceChecker.AddEnvironment("Alerts__TopicArn", alerts.TopicArn);
-        AddDatabaseSetup(apiFunction, priceChecker, AddEmailChannel(alerts));
+        AddDatabaseSetup(apiFunction, priceChecker, AddEmailChannel(alerts), AddDiscordChannel(alerts, apiFunction, priceChecker));
 
         // A missed round is picked up by the next one, so don't retry.
         _ = new Schedule(this, "PriceCheckSchedule", new ScheduleProps
@@ -138,28 +139,59 @@ public sealed class AppStack : Stack
         _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{website.DistributionDomainName}" });
     }
 
-    /// <summary>
-    /// Runs the price checker's package as the email channel. Lambda tries a failed email twice more, then keeps it in a
-    /// dead-letter queue for two weeks.
-    /// </summary>
     private Function AddEmailChannel(Topic alerts)
     {
-        var failed = new Queue(this, "EmailDeadLetters", new QueueProps { RetentionPeriod = Duration.Days(14), EnforceSSL = true });
-        var email = AddFunction("Email", "Pounce.PriceChecker", "price-checker", Duration.Seconds(30), deadLetters: failed);
-        email.AddEnvironment("Channel", "Email");
+        var email = AddChannel(alerts, "Email");
         email.AddEnvironment("Email__From", _props.Data.EmailFrom);
         email.AddEnvironment("Login__UserPoolId", _props.Data.Users.UserPoolId);
-        email.AddEnvironment("Website__Address", Node.TryGetContext("websiteAddress") as string ?? "");
         _props.Data.EmailDomain.GrantSendEmail(email);
         _props.Data.Users.Grant(email, "cognito-idp:AdminGetUser");
-        alerts.AddSubscription(new LambdaSubscription(email, new LambdaSubscriptionProps
+        return email;
+    }
+
+    /// <summary>
+    /// Webhooks are encrypted with the data stack's key: only the API can encrypt, and only the channel and the price
+    /// checker's clean-up can read them. "Connect Discord" appears once cdk.json has the app's client ID and the Owner has
+    /// saved its secret.
+    /// </summary>
+    private Function AddDiscordChannel(Topic alerts, Function apiFunction, Function priceChecker)
+    {
+        var discord = AddChannel(alerts, "Discord");
+        var key = _props.Data.WebhookKey;
+        key.GrantEncrypt(apiFunction);
+        key.GrantDecrypt(discord);
+        key.GrantDecrypt(priceChecker);
+        foreach (var function in new[] { apiFunction, discord, priceChecker })
+            function.AddEnvironment("Discord__KeyId", key.KeyArn);
+        apiFunction.AddEnvironment("Discord__ClientId", Node.TryGetContext("discordClientId") as string ?? "");
+        apiFunction.AddEnvironment("Discord__RedirectAddress", $"{Node.TryGetContext("websiteAddress") as string}/alerts/discord");
+        apiFunction.AddEnvironment("Discord__ClientSecretParameter", DiscordSecret);
+        apiFunction.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
+        {
+            Actions = ["ssm:GetParameter"],
+            Resources = [FormatArn(new ArnComponents { Service = "ssm", Resource = "parameter", ResourceName = DiscordSecret.TrimStart('/') })],
+        }));
+        return discord;
+    }
+
+    /// <summary>
+    /// Runs the price checker's package as one channel, started by SNS for that channel's deliveries. Lambda tries a
+    /// failed one twice more, then keeps it in a dead-letter queue for two weeks.
+    /// </summary>
+    private Function AddChannel(Topic alerts, string channel)
+    {
+        var failed = new Queue(this, $"{channel}DeadLetters", new QueueProps { RetentionPeriod = Duration.Days(14), EnforceSSL = true });
+        var function = AddFunction(channel, "Pounce.PriceChecker", "price-checker", Duration.Seconds(30), deadLetters: failed);
+        function.AddEnvironment("Channel", channel);
+        function.AddEnvironment("Website__Address", Node.TryGetContext("websiteAddress") as string ?? "");
+        alerts.AddSubscription(new LambdaSubscription(function, new LambdaSubscriptionProps
         {
             FilterPolicy = new Dictionary<string, SubscriptionFilter>
             {
-                [SnsAlertChannel] = SubscriptionFilter.StringFilter(new StringConditions { Allowlist = ["Email"] }),
+                [SnsAlertChannel] = SubscriptionFilter.StringFilter(new StringConditions { Allowlist = [channel] }),
             },
         }));
-        return email;
+        return function;
     }
 
     private Function AddFunction(

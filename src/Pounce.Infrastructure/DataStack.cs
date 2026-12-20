@@ -2,6 +2,7 @@ using Amazon.CDK;
 using Amazon.CDK.AWS.Budgets;
 using Amazon.CDK.AWS.Cognito;
 using Amazon.CDK.AWS.DSQL;
+using Amazon.CDK.AWS.KMS;
 using Amazon.CDK.AWS.SES;
 using Constructs;
 
@@ -18,6 +19,9 @@ public sealed class DataStack : Stack
 
     /// <summary>Alerts are emailed from this domain. Replacing it would need new DNS records.</summary>
     public EmailIdentity EmailDomain { get; }
+
+    /// <summary>Encrypts Discord webhook addresses. Losing it would lose every connection, so it's kept.</summary>
+    public Key WebhookKey { get; }
 
     /// <summary>Nobody reads replies, so this address needs no mailbox.</summary>
     public string EmailFrom { get; }
@@ -57,6 +61,14 @@ public sealed class DataStack : Stack
             Users.AddGroup(role, new UserPoolGroupOptions { GroupName = role });
 
         AddSpendingAlert();
+
+        // About $1 a month. Rotation is off, because each rotation adds to that and the webhooks can be replaced by reconnecting.
+        WebhookKey = new Key(this, "WebhookKey", new KeyProps
+        {
+            Description = "Pounce: encrypts Discord webhook addresses",
+            RemovalPolicy = RemovalPolicy.RETAIN,
+            PendingWindow = Duration.Days(30),
+        });
 
         // SES checks the domain through these DNS records, which the Owner adds where its DNS is. Signing mail with the
         // domain's own key means it passes the domain's anti-spoofing checks.

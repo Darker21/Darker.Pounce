@@ -32,6 +32,7 @@ public static class WebSetup
             services.AddHttpClient<IProductSearch, ProductSearch>(http => http.BaseAddress = api),
             services.AddHttpClient<IProductWatches, ProductWatches>(http => http.BaseAddress = api),
             services.AddHttpClient<IAlertService, AlertService>(http => http.BaseAddress = api),
+            services.AddHttpClient<IAlertDestinations, AlertDestinations>(http => http.BaseAddress = api),
         })
         {
             // The token only ever goes to our own API.

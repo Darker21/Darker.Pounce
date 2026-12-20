@@ -3,6 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Amazon.AuroraDsql.Npgsql" Version="1.1.0" />
     <PackageReference Include="AWSSDK.CognitoIdentityProvider" Version="4.1.100.1" />
+    <PackageReference Include="AWSSDK.KeyManagementService" Version="4.1.100.1" />
     <PackageReference Include="AWSSDK.SimpleEmailV2" Version="4.1.101.1" />
     <PackageReference Include="AWSSDK.SimpleNotificationService" Version="4.1.100.1" />
     <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="4.1.100.1" />

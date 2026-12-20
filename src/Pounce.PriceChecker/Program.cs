@@ -28,8 +28,13 @@ var setup = new ServiceCollection()
     .AddSingleton(TimeProvider.System)
     .AddScoped<IPriceCheckJob, PriceCheckJob>()
     .AddAlertPublishing(configuration);
-if (channel == "Email") setup.AddEmailChannel(configuration);
-else await setup.AddPriceSourcesAsync(configuration);
+if (channel is not null) setup.AddAlertChannel(channel, configuration);
+else
+{
+    await setup.AddPriceSourcesAsync(configuration);
+    // Only where there's a key for webhooks, so running the checker locally changes nothing on Discord.
+    if (configuration["Discord:KeyId"] is { Length: > 0 }) setup.AddDiscordWebhooks(configuration).AddScoped<DiscordCleanup>();
+}
 await using var services = setup.BuildServiceProvider(validateScopes: true);
 
 // There's no web host here to start tracing, so ask for it directly.
@@ -64,6 +69,7 @@ async Task RunOnceAsync(TimeSpan? time)
     await using var scope = services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<IPriceCheckJob>().RunAsync(checking.Token);
     if (scope.ServiceProvider.GetService<IAlertDispatch>() is { } dispatch) await dispatch.RunAsync(sending.Token);
+    if (scope.ServiceProvider.GetService<DiscordCleanup>() is { } cleanup) await cleanup.RunAsync(sending.Token);
 }
 
 // Lambda tries a failed batch twice more, then keeps it in the dead-letter queue.
@@ -75,7 +81,7 @@ async Task SendAsync(Stream input, TimeSpan time)
     {
         using var sending = PounceTelemetry.Source.StartActivity($"send {channel}", ActivityKind.Consumer, trace);
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<EmailChannel>().SendAsync(delivery, timeout.Token);
+        await scope.ServiceProvider.GetRequiredService<AlertSender>().SendAsync(delivery, timeout.Token);
     }
 }
 

@@ -215,7 +215,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
-| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
+| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
 | `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
@@ -399,7 +399,7 @@ Users save destinations once on their profile, mark some as defaults, and can ch
 | Channel | Phase | Notes |
 | --- | --- | --- |
 | Email | Version one | Sent through Amazon SES from the Owner’s domain to the user’s verified Cognito address, which Pounce never stores. Everyone gets it as a default destination when they’re added |
-| Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL |
+| Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL. One channel per person, chosen on the “Where alerts go” page. It appears once the Owner has made Pounce’s Discord app |
 | ntfy | Later | Phone push; can be self-hosted at home |
 | Pushover | Later | Phone push; one-off cost per platform |
 | Custom webhook | Later | Needs the protections below |
@@ -470,7 +470,7 @@ Stopping a watch is simpler than the steps below. The watch records when it was 
 - Undo is refused, with a reason, if the record has changed since.
 - One bulk action gets one undo.
 - A raised budget takes effect after the 60 seconds, because money already spent can’t be undone.
-- Disconnecting Discord deletes the webhook on Discord’s side only after the 60 seconds.
+- Disconnecting Discord deletes the webhook on Discord’s side only after the 60 seconds. Like stopping a watch, it records when, and the next round of price checks deletes it.
 
 Confirmation dialogs are kept for changes that affect money, other people or many items. Deleting a single watch needs only the toast.
 
@@ -490,9 +490,11 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `POST /product-watches/{id}/check` | Member | Check now, subject to cooldown and limits |
 | `DELETE /product-watches/{id}` | Member | Stop a watch, including “I bought it” |
 | `POST /product-watches/{id}/undo-stop` | Member | Put back a watch stopped in the last 60 seconds |
-| `GET /destinations`, `POST /destinations` | Member | List or add alert destinations |
-| `DELETE /destinations/{id}` | Member | Remove a destination |
-| `POST /destinations/{id}/test` | Member | Send a test alert |
+| `GET /alert-destinations` | Member | Whether email is on, and whether Discord can be or is connected |
+| `POST /alert-destinations/discord` | Member | Connect Discord with the code Discord gave the browser, replacing any channel connected before |
+| `DELETE /alert-destinations/{id}` | Member | Disconnect Discord |
+| `POST /alert-destinations/{id}/undo-disconnect` | Member | Reconnect a channel disconnected in the last 60 seconds |
+| `POST /alert-destinations/{id}/test` | Member | Send a test alert |
 | `GET /alerts` | Member | The user's latest alerts and unread count |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | Member | Mark one or all of the user's alerts as read |
 | `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
@@ -594,7 +596,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Alert people when a listing disappears, or only the Owner if its source looks broken
 - [x] Publish to SNS, with retry for unsent alerts
 - [x] Add the email channel through SES
-- [ ] Add “Connect Discord” and its channel
+- [x] Add “Connect Discord” and its channel
 - [ ] Add destinations, defaults, per-watch choices and “Send test”
 - [ ] Recheck sudden drops, and alert the Owner about failing listings
 
