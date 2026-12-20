@@ -276,15 +276,18 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
-    public void Only_the_price_checker_publishes_alerts_and_only_over_https()
+    public void Only_the_price_checker_and_api_publish_alerts_and_only_over_https()
     {
         var topic = JsonSerializer.SerializeToNode(stacks.App.ToJSON())!["Resources"]!.AsObject().Single(r => (string?)r.Value!["Type"] == "AWS::SNS::Topic").Key;
         var publishers = Stacks.Find(stacks.App, "AWS::IAM::Policy").Where(policy => policy.ToJsonString().Contains("\"sns:")).ToList();
 
-        Assert.Equal(["PriceChecker"], publishers.Select(p => ((string)p["Roles"]![0]!["Ref"]!).Split("ServiceRole")[0]));
-        Assert.Contains($"{{\"Ref\":\"{topic}\"}}", publishers[0].ToJsonString());
-        var checker = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.PriceChecker" && f["DeadLetterConfig"] is null);
-        Assert.Equal(topic, (string?)checker["Environment"]!["Variables"]!["Alerts__TopicArn"]!["Ref"]);
+        Assert.Equal(["Api", "PriceChecker"], publishers.Select(p => ((string)p["Roles"]![0]!["Ref"]!).Split("ServiceRole")[0]).Order());
+        Assert.All(publishers, p => Assert.Contains($"{{\"Ref\":\"{topic}\"}}", p.ToJsonString()));
+        foreach (var handler in new[] { "Pounce.PriceChecker", "Pounce.Api" })
+        {
+            var function = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == handler && f["DeadLetterConfig"] is null);
+            Assert.Equal(topic, (string?)function["Environment"]!["Variables"]!["Alerts__TopicArn"]!["Ref"]);
+        }
         var https = Assert.Single(Stacks.Find(stacks.App, "AWS::SNS::TopicPolicy")).ToJsonString();
         Assert.Contains("\"aws:SecureTransport\":\"false\"", https);
     }

@@ -73,8 +73,12 @@ public sealed class AppStack : Stack
         // Alerts go out through this. Each channel's Lambda subscribes, filtering on SnsAlertPublisher's channel attribute.
         // Messages carry only a delivery ID, so they aren't encrypted at rest.
         var alerts = new Topic(this, "Alerts", new TopicProps { EnforceSSL = true });
-        alerts.GrantPublish(priceChecker);
-        priceChecker.AddEnvironment("Alerts__TopicArn", alerts.TopicArn);
+        // The API publishes only tests, which the channel sends without saving anything.
+        foreach (var publisher in new[] { priceChecker, apiFunction })
+        {
+            alerts.GrantPublish(publisher);
+            publisher.AddEnvironment("Alerts__TopicArn", alerts.TopicArn);
+        }
         AddDatabaseSetup(apiFunction, priceChecker, AddEmailChannel(alerts), AddDiscordChannel(alerts, apiFunction, priceChecker));
 
         // A missed round is picked up by the next one, so don't retry.

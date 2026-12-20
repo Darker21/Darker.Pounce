@@ -25,6 +25,9 @@ public sealed class NotificationDestination
     /// </summary>
     public DateTimeOffset? DisconnectedAt { get; set; }
 
+    /// <summary>When a test was last sent here, so people can send at most one a minute.</summary>
+    public DateTimeOffset? TestedAt { get; set; }
+
     /// <summary>Alerts from before this are never sent here, so adding a destination doesn't send old news.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 }

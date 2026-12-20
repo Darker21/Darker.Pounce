@@ -1,0 +1,42 @@
+@* Sends a test to one destination and says what happened next to the button. *@
+@inject IAlertDestinations Destinations
+
+<div class="mt-4">
+    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" DropShadow="false" OnClick="SendAsync">@Label</MudButton>
+    <div role="status">
+        @if (_result is not null)
+        {
+            <MudText Class="mt-2">@_result</MudText>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid Destination { get; set; }
+
+    /// <summary>Says what will be sent, so each button on the page has its own name.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>How the destination reads in a sentence, such as "email" or "Discord".</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    private bool _busy;
+    private string? _result;
+
+    private async Task SendAsync()
+    {
+        if (_busy) return;
+        (_busy, _result) = (true, null);
+        _result = await Destinations.TestAsync(Destination) switch
+        {
+            TestOutcome.Sent => $"Test sent. Check your {Name} in a minute or so.",
+            TestOutcome.TooSoon => "You can send another test a minute after the last one.",
+            TestOutcome.Failed => "Pounce couldn’t send the test. Try again in a minute.",
+            _ => "Pounce couldn’t send the test. Check your connection, then try again.",
+        };
+        _busy = false;
+    }
+}

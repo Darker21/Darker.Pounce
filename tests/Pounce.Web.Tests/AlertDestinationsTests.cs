@@ -8,7 +8,16 @@ namespace Pounce.Web.Tests;
 
 public sealed class FakeDestinations : IAlertDestinations
 {
-    public AlertDestinationList? Answer { get; set; } = new(true, new(true, "https://discord.com/oauth2/authorize?client_id=1", null));
+    public static readonly Guid EmailId = Guid.NewGuid();
+
+    public AlertDestinationList? Answer { get; set; } = new(true, EmailId, new(true, "https://discord.com/oauth2/authorize?client_id=1", null));
+    public TestOutcome Testing { get; set; } = TestOutcome.Sent;
+
+    public Task<TestOutcome> TestAsync(Guid id)
+    {
+        Calls.Add($"test {id}");
+        return Task.FromResult(Testing);
+    }
     public ConnectResult Connecting { get; set; } = ConnectResult.Connected;
     public bool? CanDisconnect { get; set; } = true;
     public bool? CanUndo { get; set; } = true;
@@ -84,21 +93,50 @@ public class AlertDestinationsTests : WebTest
         Assert.Equal($"https://discord.com/oauth2/authorize?client_id=1&state={state}", Navigation.Uri);
     }
 
+    [Theory]
+    [InlineData(TestOutcome.Sent, "Test sent. Check your email in a minute or so.")]
+    [InlineData(TestOutcome.TooSoon, "You can send another test a minute after the last one.")]
+    [InlineData(TestOutcome.Failed, "Pounce couldn’t send the test. Try again in a minute.")]
+    [InlineData(TestOutcome.NoAnswer, "Check your connection")]
+    public void Email_test_says_what_happened(TestOutcome result, string expected)
+    {
+        _destinations.Testing = result;
+        var page = Open();
+
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Send test email").Click();
+
+        Assert.Equal([$"test {FakeDestinations.EmailId}"], _destinations.Calls);
+        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains(expected));
+    }
+
+    [Fact]
+    public void Connected_discord_can_be_tested_and_email_has_no_test_until_it_exists()
+    {
+        _destinations.Answer = new(true, null, new(true, "https://discord.com/x", Channel));
+        var page = Open();
+
+        Assert.Single(page.FindAll("button"), b => b.TextContent.Trim().StartsWith("Send test")).Click();
+        Assert.Equal("Send test message", page.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Send test")).TextContent.Trim());
+
+        Assert.Equal([$"test {Channel}"], _destinations.Calls);
+        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Check your Discord"));
+    }
+
     [Fact]
     public void Discord_says_when_it_is_not_set_up()
     {
-        _destinations.Answer = new(true, new(false, null, null));
+        _destinations.Answer = new(true, FakeDestinations.EmailId, new(false, null, null));
 
         var page = Open();
 
         Assert.Contains("Discord isn’t set up yet", page.Markup);
-        Assert.Empty(page.FindAll("button"));
+        Assert.Equal(["Send test email"], page.FindAll("button").Select(b => b.TextContent.Trim()));
     }
 
     [Fact]
     public void Connected_discord_can_be_disconnected_and_undone()
     {
-        _destinations.Answer = new(true, new(true, "https://discord.com/oauth2/authorize?client_id=1", Channel));
+        _destinations.Answer = new(true, FakeDestinations.EmailId, new(true, "https://discord.com/oauth2/authorize?client_id=1", Channel));
         var page = Open("alerts?discord=connected");
         Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Discord is connected"));
 
@@ -117,7 +155,7 @@ public class AlertDestinationsTests : WebTest
     [Fact]
     public void Undo_that_is_too_late_says_so()
     {
-        (_destinations.Answer, _destinations.CanUndo) = (new(true, new(true, "https://discord.com/x", Channel)), false);
+        (_destinations.Answer, _destinations.CanUndo) = (new(true, FakeDestinations.EmailId, new(true, "https://discord.com/x", Channel)), false);
         var page = Open();
 
         Button(page, "Disconnect Discord").Click();
@@ -130,7 +168,7 @@ public class AlertDestinationsTests : WebTest
     [Fact]
     public void Problems_are_explained()
     {
-        (_destinations.Answer, _destinations.CanDisconnect) = (new(true, new(true, "https://discord.com/x", Channel)), null);
+        (_destinations.Answer, _destinations.CanDisconnect) = (new(true, FakeDestinations.EmailId, new(true, "https://discord.com/x", Channel)), null);
         var page = Open();
         Button(page, "Disconnect Discord").Click();
         Assert.Contains("couldn’t disconnect Discord", page.Find("[role=alert]").TextContent);

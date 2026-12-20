@@ -3,7 +3,8 @@ using System.Net;
 namespace Pounce.Web.Alerts;
 
 /// <param name="Email">Whether alerts are emailed to their sign-in address.</param>
-public sealed record AlertDestinationList(bool Email, DiscordConnection Discord);
+/// <param name="EmailId">Null until they've saved something, when email is added for them.</param>
+public sealed record AlertDestinationList(bool Email, Guid? EmailId, DiscordConnection Discord);
 
 /// <param name="Available">False until the Owner has set up Discord's app.</param>
 /// <param name="ConnectAddress">Where "Connect Discord" goes, before the site adds its state.</param>
@@ -11,6 +12,8 @@ public sealed record AlertDestinationList(bool Email, DiscordConnection Discord)
 public sealed record DiscordConnection(bool Available, string? ConnectAddress, Guid? Id);
 
 public enum ConnectResult { Connected, Refused, NoAnswer }
+
+public enum TestOutcome { Sent, TooSoon, Failed, NoAnswer }
 
 public interface IAlertDestinations
 {
@@ -24,6 +27,8 @@ public interface IAlertDestinations
 
     /// <returns>False if it's too late. Null if there was no clear answer.</returns>
     Task<bool?> UndoDisconnectAsync(Guid id);
+
+    Task<TestOutcome> TestAsync(Guid id);
 }
 
 public sealed class AlertDestinations(HttpClient api) : IAlertDestinations
@@ -41,6 +46,14 @@ public sealed class AlertDestinations(HttpClient api) : IAlertDestinations
     {
         HttpStatusCode.NoContent or HttpStatusCode.NotFound => true,
         _ => null,
+    };
+
+    public async Task<TestOutcome> TestAsync(Guid id) => await api.TrySendAsync(HttpMethod.Post, $"api/alert-destinations/{id}/test") switch
+    {
+        HttpStatusCode.Accepted => TestOutcome.Sent,
+        HttpStatusCode.TooManyRequests => TestOutcome.TooSoon,
+        HttpStatusCode.ServiceUnavailable or HttpStatusCode.NotFound => TestOutcome.Failed,
+        _ => TestOutcome.NoAnswer,
     };
 
     public async Task<bool?> UndoDisconnectAsync(Guid id) => await api.TrySendAsync(HttpMethod.Post, $"api/alert-destinations/{id}/undo-disconnect") switch

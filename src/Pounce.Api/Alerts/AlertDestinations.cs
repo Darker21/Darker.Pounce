@@ -6,7 +6,8 @@ using Pounce.Core.Users;
 namespace Pounce.Api.Alerts;
 
 /// <param name="Email">Whether alerts are emailed to their sign-in address.</param>
-public sealed record AlertDestinationList(bool Email, DiscordConnection Discord);
+/// <param name="EmailId">Null until they've saved something, when email is added for them.</param>
+public sealed record AlertDestinationList(bool Email, Guid? EmailId, DiscordConnection Discord);
 
 /// <param name="Available">False until the Owner has set up Discord's app.</param>
 /// <param name="ConnectAddress">Where "Connect Discord" goes. The site adds its own state to it.</param>
@@ -24,7 +25,10 @@ public static class AlertDestinations
         app.MapPost("/api/alert-destinations/discord", ConnectDiscordAsync);
         app.MapDelete("/api/alert-destinations/{id:guid}", DisconnectAsync);
         app.MapPost("/api/alert-destinations/{id:guid}/undo-disconnect", UndoAsync);
+        app.MapPost("/api/alert-destinations/{id:guid}/test", TestAsync);
     }
+
+    private static readonly TimeSpan TestsEvery = TimeSpan.FromMinutes(1);
 
     private static async Task<AlertDestinationList> ListAsync(
         ICurrentUser user, IPounceDatabase databases, IServiceProvider services, CancellationToken cancellationToken)
@@ -34,7 +38,8 @@ public static class AlertDestinations
         // Someone who hasn't saved anything yet gets email as soon as they do.
         var email = mine.Any(d => d.Type == ChannelType.Email) || !await Mine(database, user).AnyAsync(d => d.Type == ChannelType.Email, cancellationToken);
         var app = services.GetService<DiscordApp>();
-        return new(email, new(app is not null, app?.ConnectAddress, mine.FirstOrDefault(d => d.Type == ChannelType.Discord)?.Id));
+        return new(email, mine.FirstOrDefault(d => d.Type == ChannelType.Email)?.Id,
+            new(app is not null, app?.ConnectAddress, mine.FirstOrDefault(d => d.Type == ChannelType.Discord)?.Id));
     }
 
     /// <summary>Replaces any channel they connected before, which is then deleted on Discord's side.</summary>
@@ -96,6 +101,36 @@ public static class AlertDestinations
             [{ DisconnectedAt: null }] => Results.NoContent(),
             _ => Results.Problem("It's too late to undo this", statusCode: StatusCodes.Status409Conflict),
         };
+    }
+
+    /// <summary>
+    /// The channel's own Lambda sends it, the same way as a real alert, so a test that arrives shows alerts will too. At
+    /// most one a minute for each destination, so it can't be used to flood an inbox or channel.
+    /// </summary>
+    private static async Task<IResult> TestAsync(
+        Guid id, ICurrentUser user, IPounceDatabase databases, IServiceProvider services, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await using var database = await databases.ConnectAsync(cancellationToken);
+        var mine = Mine(database, user).Where(d => d.Id == id && d.Enabled);
+        if (await mine.Select(d => (ChannelType?)d.Type).SingleOrDefaultAsync(cancellationToken) is not { } type) return Results.NotFound();
+        if (services.GetService<IAlertPublisher>() is not { } publisher)
+            return Results.Problem("Tests can only be sent from the live site", statusCode: StatusCodes.Status503ServiceUnavailable);
+
+        var now = clock.GetUtcNow();
+        var lastAllowed = now - TestsEvery;
+        if (await mine.Where(d => d.TestedAt == null || d.TestedAt <= lastAllowed)
+                .ExecuteUpdateAsync(set => set.SetProperty(d => d.TestedAt, now), cancellationToken) == 0)
+            return Results.Problem("You can send another test a minute after the last one", statusCode: StatusCodes.Status429TooManyRequests);
+        try
+        {
+            await publisher.PublishTestAsync(id, type, cancellationToken);
+        }
+        catch (Exception problem) when (problem is not OperationCanceledException)
+        {
+            services.GetRequiredService<ILogger<AlertDestinationList>>().LogWarning("Test for {Destination} wasn't published: {Problem}", id, problem.GetType().Name);
+            return Results.Problem("Pounce couldn’t send the test. Try again in a minute", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        return Results.Accepted();
     }
 
     /// <summary>Someone else's destination looks exactly like one that doesn't exist.</summary>
