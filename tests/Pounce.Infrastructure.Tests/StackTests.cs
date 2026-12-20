@@ -268,6 +268,20 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
+    public void Only_the_price_checker_publishes_alerts_and_only_over_https()
+    {
+        var topic = JsonSerializer.SerializeToNode(stacks.App.ToJSON())!["Resources"]!.AsObject().Single(r => (string?)r.Value!["Type"] == "AWS::SNS::Topic").Key;
+        var publishers = Stacks.Find(stacks.App, "AWS::IAM::Policy").Where(policy => policy.ToJsonString().Contains("\"sns:")).ToList();
+
+        Assert.Equal(["PriceChecker"], publishers.Select(p => ((string)p["Roles"]![0]!["Ref"]!).Split("ServiceRole")[0]));
+        Assert.Contains($"{{\"Ref\":\"{topic}\"}}", publishers[0].ToJsonString());
+        var checker = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.PriceChecker");
+        Assert.Equal(topic, (string?)checker["Environment"]!["Variables"]!["Alerts__TopicArn"]!["Ref"]);
+        var https = Assert.Single(Stacks.Find(stacks.App, "AWS::SNS::TopicPolicy")).ToJsonString();
+        Assert.Contains("\"aws:SecureTransport\":\"false\"", https);
+    }
+
+    [Fact]
     public void Prices_are_checked_every_hour()
     {
         var schedule = Assert.Single(Stacks.Find(stacks.App, "AWS::Scheduler::Schedule"));

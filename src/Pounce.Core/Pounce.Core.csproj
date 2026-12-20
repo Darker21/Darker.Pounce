@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="Amazon.AuroraDsql.Npgsql" Version="1.1.0" />
+    <PackageReference Include="AWSSDK.SimpleNotificationService" Version="4.1.100.1" />
     <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="4.1.100.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

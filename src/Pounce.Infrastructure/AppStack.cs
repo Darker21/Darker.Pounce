@@ -13,6 +13,7 @@ using Amazon.CDK.AWS.S3;
 using Amazon.CDK.AWS.S3.Deployment;
 using Amazon.CDK.AWS.Scheduler;
 using Amazon.CDK.AWS.Scheduler.Targets;
+using Amazon.CDK.AWS.SNS;
 using Amazon.CDK.AwsApigatewayv2Authorizers;
 using Amazon.CDK.AwsApigatewayv2Integrations;
 using Amazon.CDK.Triggers;
@@ -63,6 +64,12 @@ public sealed class AppStack : Stack
             }));
         }
         AddDatabaseSetup(apiFunction, priceChecker);
+
+        // Alerts go out through this. Each channel's Lambda subscribes, filtering on SnsAlertPublisher's channel attribute.
+        // Messages carry only a delivery ID, so they aren't encrypted at rest.
+        var alerts = new Topic(this, "Alerts", new TopicProps { EnforceSSL = true });
+        alerts.GrantPublish(priceChecker);
+        priceChecker.AddEnvironment("Alerts__TopicArn", alerts.TopicArn);
 
         // A missed round is picked up by the next one, so don't retry.
         _ = new Schedule(this, "PriceCheckSchedule", new ScheduleProps

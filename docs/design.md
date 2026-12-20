@@ -218,7 +218,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
 | `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
-| `NotificationDelivery` | Alert, destination, status, attempts, sent at |  |
+| `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
 | `UndoAction` | User, action, previous state, expires at, used at |  |
 
 Pack size sits on `WatchListing`, so one person’s correction can’t change someone else’s prices.
@@ -393,7 +393,7 @@ Users save destinations once on their profile, mark some as defaults, and can ch
    - The alert is saved together with the price, so neither can exist without the other.
    - Renewing an expired watch starts the rule again.
 2. The app picks the watch’s own destinations, or the user’s defaults if none are set.
-3. It publishes one SNS message per destination, tagged with the channel type and carrying only the delivery ID.
+3. After each round of checks, it saves a delivery for each destination, then publishes one SNS message per delivery, tagged with the channel type and carrying only the delivery ID and the trace. A destination only gets alerts from after it was added, and an alert whose product was stopped first isn't sent. Owners' system alerts stay in the tray.
 4. SNS filters on the tag and starts that channel’s Lambda, which looks up the destination and sends the message.
 
 | Channel | Phase | Notes |
@@ -419,7 +419,7 @@ Every alert is saved and shown on the site, whether or not it's also sent by ema
 ### Reliability
 
 - Each channel has its own Lambda and dead-letter queue, so one outage doesn’t hold up the others.
-- Alerts that were saved but not published are retried on the next run.
+- Deliveries that were saved but not published are retried on the next run, an hour later.
 - `NotificationDelivery` records each send, because SNS can occasionally deliver a message twice.
 
 ### Custom webhook protections
@@ -534,7 +534,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 ### Still to decide
 
-- [ ] Do `WatchShop`, `WatchShopGroup`, `WatchDestination` and `NotificationDelivery` get their own `OwnerId`, or filter through the watch? Suggested: their own.
+- [ ] Do `WatchShop`, `WatchShopGroup` and `WatchDestination` get their own `OwnerId`, or filter through the watch? Suggested: their own, as `NotificationDelivery` has.
 
 ## Work plan
 
@@ -590,7 +590,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Add the target-price rule and alert records
 - [x] Add the notification tray
 - [x] Alert people when a listing disappears, or only the Owner if its source looks broken
-- [ ] Publish to SNS, with retry for unsent alerts
+- [x] Publish to SNS, with retry for unsent alerts
 - [ ] Add the email channel through SES
 - [ ] Add “Connect Discord” and its channel
 - [ ] Add destinations, defaults, per-watch choices and “Send test”

@@ -30,6 +30,8 @@ public abstract class TestDatabase : IPounceDatabase, IAsyncLifetime
     public async Task EmptyAsync()
     {
         await using var database = Connect();
+        await database.NotificationDeliveries.ExecuteDeleteAsync();
+        await database.NotificationDestinations.ExecuteDeleteAsync();
         await database.WatchRequests.ExecuteDeleteAsync();
         await database.WatchListings.ExecuteDeleteAsync();
         await database.Alerts.ExecuteDeleteAsync();
