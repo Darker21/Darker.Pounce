@@ -204,7 +204,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
                 .Where(action => action.StartsWith("dsql:") || action == "*").ToList())
             .Where(role => role.Value.Count > 0).ToList();
 
-        Assert.Equal(4, access.Count);
+        Assert.Equal(5, access.Count);
         Assert.All(access, role => Assert.Equal([role.Key.StartsWith("DatabaseSetup") ? "dsql:DbConnectAdmin" : "dsql:DbConnect"], role.Value));
     }
 
@@ -216,7 +216,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         var functions = resources.Where(r => (string?)r.Value!["Type"] == "AWS::Lambda::Function").ToList();
 
         var app = functions.Where(f => (string?)f.Value!["Properties"]!["Handler"] is "Pounce.Api" or "Pounce.PriceChecker").ToList();
-        Assert.Equal(3, app.Count);
+        Assert.Equal(4, app.Count);
         Assert.All(app, function => Assert.Contains(trigger.Key, function.Value!["DependsOn"]!.AsArray().Select(d => (string?)d)));
 
         // Both must be linked to the database user, or the app couldn't sign in.
@@ -226,6 +226,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         Assert.Contains("ApiServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
         Assert.Contains("PriceCheckerServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
         Assert.Contains("EmailServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
+        Assert.Contains("DiscordServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
         // Giving up before it has finished could start it twice.
         Assert.True(int.Parse((string)trigger.Value!["Properties"]!["Timeout"]!) > 1000 * (int)setup["Timeout"]!);
     }
@@ -288,27 +289,58 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         Assert.Contains("\"aws:SecureTransport\":\"false\"", https);
     }
 
-    [Fact]
-    public void Email_channel_gets_only_email_alerts_from_the_domain_and_keeps_failures()
+    [Theory]
+    [InlineData("Email")]
+    [InlineData("Discord")]
+    public void Each_channel_gets_only_its_own_alerts_and_keeps_failures(string channel)
     {
         var resources = JsonSerializer.SerializeToNode(stacks.App.ToJSON())!["Resources"]!.AsObject();
-        var email = Assert.Single(resources, r => r.Key.StartsWith("Email") && (string?)r.Value!["Type"] == "AWS::Lambda::Function").Value!["Properties"]!;
-        var settings = email["Environment"]!["Variables"]!;
-        Assert.Equal(("Email", "Pounce <alerts@example.com>"), ((string?)settings["Channel"], (string?)settings["Email__From"]));
+        var function = Assert.Single(resources, r => r.Key.StartsWith(channel) && (string?)r.Value!["Type"] == "AWS::Lambda::Function");
+        Assert.Equal(channel, (string?)function.Value!["Properties"]!["Environment"]!["Variables"]!["Channel"]);
 
-        var subscription = Assert.Single(Stacks.Find(stacks.App, "AWS::SNS::Subscription"));
-        Assert.Equal(("lambda", "{\"channel\":[\"Email\"]}"), ((string?)subscription["Protocol"], subscription["FilterPolicy"]!.ToJsonString()));
+        var subscription = Assert.Single(Stacks.Find(stacks.App, "AWS::SNS::Subscription"), s => s["Endpoint"]!.ToJsonString().Contains(function.Key));
+        Assert.Equal(("lambda", $"{{\"channel\":[\"{channel}\"]}}"), ((string?)subscription["Protocol"], subscription["FilterPolicy"]!.ToJsonString()));
 
-        var queue = Assert.Single(resources, r => (string?)r.Value!["Type"] == "AWS::SQS::Queue");
-        Assert.Equal(queue.Key, (string?)email["DeadLetterConfig"]!["TargetArn"]!["Fn::GetAtt"]![0]);
+        var queue = Assert.Single(resources, r => r.Key.StartsWith($"{channel}DeadLetters") && (string?)r.Value!["Type"] == "AWS::SQS::Queue");
+        Assert.Equal(queue.Key, (string?)function.Value!["Properties"]!["DeadLetterConfig"]!["TargetArn"]!["Fn::GetAtt"]![0]);
         Assert.Equal(14 * 24 * 60 * 60, (int)queue.Value!["Properties"]!["MessageRetentionPeriod"]!);
+        Assert.DoesNotContain("ssm:", Allowed($"{channel}ServiceRole"));
+    }
 
-        var allowed = Stacks.Find(stacks.App, "AWS::IAM::Policy").Single(p => ((string)p["Roles"]![0]!["Ref"]!).StartsWith("EmailServiceRole")).ToJsonString();
+    [Fact]
+    public void Email_is_sent_from_the_domain_to_cognito_addresses()
+    {
+        var settings = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Environment"]?["Variables"]?["Channel"] == "Email")["Environment"]!["Variables"]!;
+        Assert.Equal("Pounce <alerts@example.com>", (string?)settings["Email__From"]);
+        var allowed = Allowed("EmailServiceRole");
         Assert.Contains("ses:SendEmail", allowed);
         Assert.Contains("cognito-idp:AdminGetUser", allowed);
-        Assert.DoesNotContain("ssm:", allowed);
+        Assert.DoesNotContain("kms:", allowed);
         Assert.Equal("example.com", (string?)Assert.Single(Stacks.Find(stacks.Data, "AWS::SES::EmailIdentity"))["EmailIdentity"]);
     }
+
+    [Fact]
+    public void Only_the_api_encrypts_webhooks_and_the_key_is_kept()
+    {
+        var key = JsonSerializer.SerializeToNode(stacks.Data.ToJSON())!["Resources"]!.AsObject().Single(r => (string?)r.Value!["Type"] == "AWS::KMS::Key").Value!;
+        Assert.Equal("Retain", (string?)key["DeletionPolicy"]);
+
+        Assert.Contains("kms:Encrypt", Allowed("ApiServiceRole"));
+        Assert.DoesNotContain("kms:Decrypt", Allowed("ApiServiceRole"));
+        Assert.Contains("ssm:GetParameter", Allowed("ApiServiceRole"));
+        Assert.Contains("parameter/pounce/discord-client-secret", Allowed("ApiServiceRole"));
+        foreach (var reader in new[] { "DiscordServiceRole", "PriceCheckerServiceRole" })
+        {
+            Assert.Contains("kms:Decrypt", Allowed(reader));
+            Assert.DoesNotContain("kms:Encrypt", Allowed(reader));
+        }
+        var api = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.Api")["Environment"]!["Variables"]!;
+        Assert.Equal("/pounce/discord-client-secret", (string?)api["Discord__ClientSecretParameter"]);
+        Assert.EndsWith("/alerts/discord", (string?)api["Discord__RedirectAddress"]);
+    }
+
+    private string Allowed(string rolePrefix) =>
+        string.Join(" ", Stacks.Find(stacks.App, "AWS::IAM::Policy").Where(p => ((string)p["Roles"]![0]!["Ref"]!).StartsWith(rolePrefix)).Select(p => p.ToJsonString()));
 
     [Fact]
     public void Prices_are_checked_every_hour()
@@ -323,7 +355,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     public void App_sends_traces_to_our_own_log_group()
     {
         var functions = Stacks.Find(stacks.App, "AWS::Lambda::Function").Where(f => ((string?)f["Handler"])!.StartsWith("Pounce.")).ToList();
-        Assert.Equal(4, functions.Count);
+        Assert.Equal(5, functions.Count);
         Assert.All(functions, function =>
         {
             var settings = function["Environment"]!["Variables"]!;

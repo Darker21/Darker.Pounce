@@ -1,0 +1,66 @@
+@page "/alerts/discord"
+@using Pounce.Web.Alerts
+@inject IAlertDestinations Destinations
+@inject NavigationManager Navigation
+@inject IJSRuntime Browser
+
+<PageTitle>Connecting Discord - Pounce</PageTitle>
+
+<MudLink Href="alerts" Class="pounce-target" Underline="Underline.Always">Back to where alerts go</MudLink>
+<MudText Typo="Typo.h1" Class="mb-6">Connecting Discord</MudText>
+
+@if (_problem is null)
+{
+    <p class="pounce-hidden" role="status">Connecting Discord</p>
+    <MudSkeleton Height="60px" />
+}
+else
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
+        <div role="alert">
+            <MudAlert Severity="Severity.Error">@_problem</MudAlert>
+        </div>
+    </MudPaper>
+}
+
+@code {
+    private string? _problem;
+
+    [SupplyParameterFromQuery]
+    public string? Code { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? State { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var expected = await Browser.InvokeAsync<string?>("sessionStorage.getItem", WhereAlertsGo.StateKey);
+        await Browser.InvokeVoidAsync("sessionStorage.removeItem", WhereAlertsGo.StateKey);
+        if (Error is not null)
+        {
+            _problem = "Discord wasn’t connected. Go back and connect it again if you still want alerts there.";
+            return;
+        }
+        // Only accept a connection started from this browser, so another site can't connect its own channel.
+        if (Code is not { Length: > 0 } code || expected is null || State != expected)
+        {
+            _problem = "Pounce couldn’t check this connection came from you. Go back and connect Discord again.";
+            return;
+        }
+        switch (await Destinations.ConnectDiscordAsync(code))
+        {
+            case ConnectResult.Connected:
+                Navigation.NavigateTo("alerts?discord=connected", replace: true);
+                break;
+            case ConnectResult.Refused:
+                _problem = "Discord didn’t accept that connection. Go back and connect Discord again.";
+                break;
+            default:
+                _problem = "Pounce couldn’t connect Discord. Check your connection, then go back and try again.";
+                break;
+        }
+    }
+}

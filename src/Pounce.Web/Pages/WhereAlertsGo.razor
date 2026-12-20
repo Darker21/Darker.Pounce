@@ -1,0 +1,143 @@
+@page "/alerts"
+@using System.Security.Cryptography
+@using Pounce.Web.Alerts
+@inject IAlertDestinations Destinations
+@inject ISnackbar Toasts
+@inject NavigationManager Navigation
+@inject IJSRuntime Browser
+
+<PageTitle>Where alerts go - Pounce</PageTitle>
+
+<MudText Typo="Typo.h1" Class="mb-2">Where alerts go</MudText>
+<MudText Class="mb-6">Every alert appears under the bell. Pounce can also send it to these places.</MudText>
+
+<div role="alert">
+    @if (_failed)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">Pounce couldn’t load this. Check your connection, then try again.</MudAlert>
+    }
+    @if (_problem is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_problem</MudAlert>
+    }
+</div>
+
+@if (_failed)
+{
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="LoadAsync">Try again</MudButton>
+}
+else if (_list is null)
+{
+    <p class="pounce-hidden" role="status">Loading where alerts go</p>
+    <MudSkeleton Height="120px" />
+}
+else
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
+        <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Email</MudText>
+        <MudText>@(_list.Email ? "On. Alerts are emailed to the address you sign in with." : "Off. Alerts aren’t emailed.")</MudText>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
+        <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Discord</MudText>
+        <div role="status">
+            @if (Discord == "connected" && _list.Discord.Id is not null)
+            {
+                <MudAlert Severity="Severity.Success" Class="mb-4">Discord is connected</MudAlert>
+            }
+        </div>
+        @if (!_list.Discord.Available)
+        {
+            <MudText>Discord isn’t set up yet. An Owner needs to add Pounce’s Discord app first.</MudText>
+        }
+        else if (_list.Discord.Id is { } id)
+        {
+            <MudText>Connected. Alerts are posted in the channel you picked.</MudText>
+            <MudButton @ref="_disconnect" Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" Class="mt-4" OnClick="() => DisconnectAsync(id)">Disconnect Discord</MudButton>
+        }
+        else
+        {
+            <MudText>Not connected. Connect Discord to pick a channel for Pounce to post alerts in.</MudText>
+            <MudButton @ref="_connect" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="mt-4" OnClick="ConnectAsync">Connect Discord</MudButton>
+        }
+    </MudPaper>
+}
+
+@code {
+    /// <summary>The state Discord must send back, so only a connection started here is accepted.</summary>
+    public const string StateKey = "pounce-discord-state";
+
+    private AlertDestinationList? _list;
+    private bool _failed, _busy, _focusConnect, _focusDisconnect;
+    private string? _problem;
+    private MudButton? _connect, _disconnect;
+
+    /// <summary>Set by the page Discord comes back to.</summary>
+    [SupplyParameterFromQuery]
+    public string? Discord { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The button they pressed has gone, so give the keyboard somewhere to be.
+        if (_focusConnect && _connect is not null)
+        {
+            _focusConnect = false;
+            await _connect.FocusAsync();
+        }
+        if (_focusDisconnect && _disconnect is not null)
+        {
+            _focusDisconnect = false;
+            await _disconnect.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _failed = false;
+        _list = await Destinations.ListAsync();
+        _failed = _list is null;
+    }
+
+    private async Task ConnectAsync()
+    {
+        var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        await Browser.InvokeVoidAsync("sessionStorage.setItem", StateKey, state);
+        Navigation.NavigateTo($"{_list!.Discord.ConnectAddress}&state={state}", forceLoad: true);
+    }
+
+    private async Task DisconnectAsync(Guid id)
+    {
+        if (_busy) return;
+        _busy = true;
+        var done = await Destinations.DisconnectAsync(id);
+        _busy = false;
+        if (done is null)
+        {
+            _problem = "Pounce couldn’t disconnect Discord. Check your connection, then try again.";
+            return;
+        }
+        (_problem, Discord) = (null, null);
+        await LoadAsync();
+        _focusConnect = true;
+        UndoToast.Show(Toasts, this, "Discord disconnected", () => UndoAsync(id));
+    }
+
+    private async Task UndoAsync(Guid id)
+    {
+        if (await Destinations.UndoDisconnectAsync(id) is not true)
+        {
+            Toasts.Add("Pounce couldn’t undo that. Connect Discord again if you still want alerts there");
+            return;
+        }
+        if (!Navigation.Uri.Contains("/alerts", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo("alerts");
+            return;
+        }
+        await LoadAsync();
+        _focusDisconnect = true;
+        StateHasChanged();
+    }
+}

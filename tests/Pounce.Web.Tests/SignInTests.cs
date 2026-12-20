@@ -32,6 +32,8 @@ public class SignInTests : WebTest
             Assert.Contains("owner@pounce.example", menu);
             Assert.Contains("Owner", menu);
             Assert.Contains("Sign out", menu);
+            Assert.Contains("href=\"alerts\"", menu);
+            Assert.Contains("Where alerts go", menu);
         });
     }
 
@@ -42,7 +44,7 @@ public class SignInTests : WebTest
         var layout = ShowLayout();
         layout.Find("button[aria-label='Your account']").Click();
 
-        layout.WaitForElement("[role=menuitem]").Click();
+        layout.WaitForAssertion(() => layout.FindAll("[role=menuitem]").Single(item => item.TextContent.Contains("Sign out")).Click());
 
         AssertSentTo("authentication/logout", InteractionType.SignOut);
     }

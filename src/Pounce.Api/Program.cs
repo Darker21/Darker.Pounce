@@ -3,6 +3,7 @@ using OpenTelemetry.Trace;
 using Pounce.Api.Alerts;
 using Pounce.Api.Login;
 using Pounce.Api.Products;
+using Pounce.Core.Alerts;
 using Pounce.Core.Data;
 using Pounce.Core.Sources;
 using Pounce.Core.Telemetry;
@@ -18,6 +19,7 @@ builder.Services.AddPounceLogin();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddPounceDatabase(builder.Configuration);
 await builder.Services.AddPriceSourcesAsync(builder.Configuration);
+await builder.Services.AddDiscordConnectAsync(builder.Configuration);
 builder.Services.AddPounceTelemetry(
     tracing => tracing.AddAspNetCoreInstrumentation(),
     metrics => metrics.AddAspNetCoreInstrumentation());
@@ -43,5 +45,6 @@ app.MapShowProductWatch();
 app.MapStopProductWatch();
 app.MapRenewProductWatch();
 app.MapAlerts();
+app.MapAlertDestinations();
 
 app.Run();

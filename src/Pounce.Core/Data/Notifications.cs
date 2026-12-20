@@ -19,6 +19,12 @@ public sealed class NotificationDestination
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// Set when Discord is disconnected, which turns it off. For 60 seconds it can be undone. After that its webhook is
+    /// deleted on Discord's side and <see cref="Settings"/> is cleared.
+    /// </summary>
+    public DateTimeOffset? DisconnectedAt { get; set; }
+
     /// <summary>Alerts from before this are never sent here, so adding a destination doesn't send old news.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 }
