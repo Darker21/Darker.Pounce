@@ -19,6 +19,8 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<WatchPause> WatchPauses => Set<WatchPause>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<WatchRequest> WatchRequests => Set<WatchRequest>();
+    public DbSet<NotificationDestination> NotificationDestinations => Set<NotificationDestination>();
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -67,6 +69,18 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
             alert.HasIndex(a => new { a.OwnerId, a.CreatedAt });
             alert.Property(a => a.Type).HasConversion<string>();
             alert.Property(a => a.Price).HasPrecision(12, 2);
+        });
+        modelBuilder.Entity<NotificationDestination>(destination =>
+        {
+            destination.HasIndex(d => d.OwnerId);
+            destination.Property(d => d.Type).HasConversion<string>();
+        });
+        // Not linked to alerts or destinations, so either can be deleted without waiting for these.
+        modelBuilder.Entity<NotificationDelivery>(delivery =>
+        {
+            delivery.HasIndex(d => new { d.AlertId, d.DestinationId }).IsUnique();
+            delivery.HasIndex(d => d.Status);
+            delivery.Property(d => d.Status).HasConversion<string>();
         });
         modelBuilder.Entity<WatchRequest>(request =>
         {

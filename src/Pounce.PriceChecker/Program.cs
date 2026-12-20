@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
+using Pounce.Core.Alerts;
 using Pounce.Core.Checks;
 using Pounce.Core.Data;
 using Pounce.Core.Sources;
@@ -20,7 +21,8 @@ var setup = new ServiceCollection()
     .AddPounceTelemetry()
     .AddPounceDatabase(configuration)
     .AddSingleton(TimeProvider.System)
-    .AddScoped<IPriceCheckJob, PriceCheckJob>();
+    .AddScoped<IPriceCheckJob, PriceCheckJob>()
+    .AddAlertPublishing(configuration);
 await setup.AddPriceSourcesAsync(configuration);
 await using var services = setup.BuildServiceProvider(validateScopes: true);
 
@@ -30,21 +32,27 @@ services.GetRequiredService<TracerProvider>();
 // Lambda sets this variable. Without it, run one round and stop.
 if (Environment.GetEnvironmentVariable("AWS_LAMBDA_RUNTIME_API") is null)
 {
-    await RunOnceAsync(CancellationToken.None);
+    await RunOnceAsync(null);
     return;
 }
 
 using var bootstrap = LambdaBootstrapBuilder.Create(async (Stream _, ILambdaContext context) =>
 {
-    // Stop a few seconds before Lambda would, so the job can finish tidily.
-    var time = context.RemainingTime - TimeSpan.FromSeconds(5);
-    using var timeout = new CancellationTokenSource(time > TimeSpan.Zero ? time : TimeSpan.Zero);
-    await RunOnceAsync(timeout.Token);
+    // Stop a few seconds before Lambda would, so the jobs can finish tidily.
+    await RunOnceAsync(context.RemainingTime - TimeSpan.FromSeconds(5));
 }).Build();
 await bootstrap.RunAsync();
 
-async Task RunOnceAsync(CancellationToken cancellationToken)
+// Null means no time limit.
+async Task RunOnceAsync(TimeSpan? time)
 {
+    // Checks stop early, so alerts they find can still be published in this run.
+    var publishing = TimeSpan.FromSeconds(30);
+    using var sending = time is { } all ? new CancellationTokenSource(Max(all)) : new CancellationTokenSource();
+    using var checking = time is { } most ? new CancellationTokenSource(Max(most - publishing)) : new CancellationTokenSource();
     await using var scope = services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<IPriceCheckJob>().RunAsync(cancellationToken);
+    await scope.ServiceProvider.GetRequiredService<IPriceCheckJob>().RunAsync(checking.Token);
+    if (scope.ServiceProvider.GetService<IAlertDispatch>() is { } dispatch) await dispatch.RunAsync(sending.Token);
 }
+
+static TimeSpan Max(TimeSpan time) => time > TimeSpan.Zero ? time : TimeSpan.Zero;
