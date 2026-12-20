@@ -92,7 +92,7 @@ public abstract class TargetPriceRuleTests(TestDatabase database) : IAsyncLifeti
         var alerts = await connected.Alerts.ToListAsync(Stop);
         Assert.Equal(
             new[] { (mine.OwnerId, mine.Id, 18m), (pack.OwnerId, pack.Id, 9m) }.OrderBy(a => a.Id),
-            alerts.Select(a => (a.OwnerId, a.WatchId, a.Price)).OrderBy(a => a.WatchId));
+            alerts.Select(a => (a.OwnerId!.Value, WatchId: a.WatchId!.Value, a.Price!.Value)).OrderBy(a => a.WatchId));
         Assert.All(alerts, alert => Assert.Equal((Start, null), (alert.CreatedAt, alert.ReadAt)));
         Assert.Empty(await AlertsAsync(lower));
     }

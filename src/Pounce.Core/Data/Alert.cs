@@ -1,21 +1,30 @@
 namespace Pounce.Core.Data;
 
-public enum AlertType { TargetPrice }
+public enum AlertType { TargetPrice, ListingGone, SourceBroken }
 
 /// <summary>Something one person should know. Always filter on <see cref="OwnerId"/>.</summary>
 public sealed class Alert
 {
     public Guid Id { get; init; } = Guid.CreateVersion7();
-    public required Guid OwnerId { get; init; }
-    public required AlertType Type { get; init; }
-    public required Guid WatchId { get; init; }
-    public required Guid ListingId { get; init; }
 
-    /// <summary>In pounds, for one item.</summary>
-    public required decimal Price { get; init; }
+    /// <summary>Null means it's for every Owner, such as a source that looks broken. Only the API decides who that is.</summary>
+    public required Guid? OwnerId { get; init; }
+
+    public required AlertType Type { get; init; }
+
+    /// <summary>Null for an Owner's alert, which isn't about anyone's watch.</summary>
+    public Guid? WatchId { get; init; }
+
+    public Guid? ListingId { get; init; }
+
+    /// <summary>The source an Owner's alert is about.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>In pounds, for one item. Only price alerts have one.</summary>
+    public decimal? Price { get; init; }
 
     /// <summary>False when the delivery cost isn't known. Say so wherever the price is shown.</summary>
-    public required bool IncludesDelivery { get; init; }
+    public bool IncludesDelivery { get; init; }
 
     public required DateTimeOffset CreatedAt { get; init; }
 

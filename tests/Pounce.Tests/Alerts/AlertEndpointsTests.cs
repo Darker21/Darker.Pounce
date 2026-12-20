@@ -53,7 +53,7 @@ public abstract class AlertEndpointsTests(ApiFactory factory, TestDatabase datab
         var list = await ListAsync();
 
         Assert.Equal(12, list.Unread);
-        Assert.Equal(Enumerable.Range(2, 10).Reverse().Select(day => 100m - day), list.Latest.Select(alert => alert.Price));
+        Assert.Equal(Enumerable.Range(2, 10).Reverse().Select(day => (decimal?)(100m - day)), list.Latest.Select(alert => alert.Price));
         var newest = list.Latest[0];
         Assert.Equal((kettle.Id, "Kettle", "Amazon", true, Start.AddDays(11), false),
             (newest.WatchId, newest.Product, newest.Shop, newest.IncludesDelivery, newest.CreatedAt, newest.Read));
@@ -130,6 +130,41 @@ public abstract class AlertEndpointsTests(ApiFactory factory, TestDatabase datab
     }
 
     [Fact]
+    public async Task Only_owners_see_and_read_the_alerts_for_every_owner()
+    {
+        var broken = new Alert { OwnerId = null, Type = AlertType.SourceBroken, Source = "test", CreatedAt = Start };
+        await SaveAsync(broken);
+
+        Assert.Empty((await ListAsync(group: "Admin")).Latest);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client(group: "Admin").PostAsync($"/api/alerts/{broken.Id}/read", null, Stop)).StatusCode);
+
+        var owner = await ListAsync(group: "Owner");
+        var shown = Assert.Single(owner.Latest);
+        Assert.Equal((AlertType.SourceBroken, null, null, "Amazon", null), (shown.Type, shown.WatchId, shown.Product, shown.Shop, shown.Price));
+        Assert.Equal(HttpStatusCode.NoContent, (await Client(group: "Owner").PostAsync($"/api/alerts/{broken.Id}/read", null, Stop)).StatusCode);
+        Assert.Equal(0, (await ListAsync(group: "Owner")).Unread);
+    }
+
+    [Fact]
+    public async Task Gone_listing_counts_the_other_shops_still_checked_daily()
+    {
+        var kettle = await WatchAsync("Kettle");
+        var now = DateTimeOffset.UtcNow;
+        Listing gone = Shop(now.AddDays(-10)), found = Shop(null), lately = Shop(now.AddDays(-1)), weekly = Shop(now.AddDays(-5));
+        var elsewhere = new Shop { Name = "Closed", Source = "test", ExternalId = "closed", Enabled = false };
+        var closed = new Listing { ShopId = elsewhere.Id, Source = "test", ExternalId = "closed" };
+        var alert = new Alert { OwnerId = kettle.OwnerId, Type = AlertType.ListingGone, WatchId = kettle.Id, ListingId = gone.Id, CreatedAt = Start };
+        await SaveAsync([elsewhere, gone, found, lately, weekly, closed, alert,
+            .. new[] { gone, found, lately, weekly, closed }.Select(l => new WatchListing { OwnerId = kettle.OwnerId, WatchId = kettle.Id, ListingId = l.Id, PackSize = 1 })]);
+
+        var shown = Assert.Single((await ListAsync()).Latest);
+
+        Assert.Equal((AlertType.ListingGone, kettle.Id, "Kettle", "Amazon", null, 2), (shown.Type, shown.WatchId, shown.Product, shown.Shop, shown.Price, shown.OtherShops));
+
+        Listing Shop(DateTimeOffset? notFoundSince) => new() { ShopId = _shop.Id, Source = "test", ExternalId = $"{Guid.NewGuid()}", NotFoundSince = notFoundSince };
+    }
+
+    [Fact]
     public async Task Person_without_a_role_is_refused()
     {
         var alert = await AlertAsync(await WatchAsync("Kettle"), 0);
@@ -178,7 +213,8 @@ public abstract class AlertEndpointsTests(ApiFactory factory, TestDatabase datab
         return (await connected.Alerts.SingleAsync(alert => alert.Id == id, Stop)).ReadAt;
     }
 
-    private async Task<AlertList> ListAsync(string person = "person-1") => (await Client(person).GetFromJsonAsync<AlertList>("/api/alerts", Stop))!;
+    private async Task<AlertList> ListAsync(string person = "person-1", string group = "Member") =>
+        (await Client(person, group).GetFromJsonAsync<AlertList>("/api/alerts", Stop))!;
 
     private async Task<HttpStatusCode> ReadAsync(Guid id) => (await Client().PostAsync($"/api/alerts/{id}/read", null, Stop)).StatusCode;
 
