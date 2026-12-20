@@ -99,7 +99,13 @@ public sealed class PriceCheckJob(
         var now = clock.GetUtcNow();
         // Rate limits and failures say nothing about the listing, so they change nothing here.
         if (result is PriceResult.Found or PriceResult.NotFound) listing.LastCheckedAt = now;
-        if (result is PriceResult.NotFound) listing.NotFoundSince ??= now;
+        if (result is PriceResult.NotFound)
+        {
+            listing.NotFoundSince ??= now;
+            var alerts = await ListingGoneRule.ApplyAsync(database, listing, now, CancellationToken.None);
+            database.AddRange(alerts);
+            if (alerts.Count > 0) logger.LogInformation("Saved {Alerts} alerts that listing {Listing} has gone", alerts.Count, listing.Id);
+        }
         if (result is PriceResult.Found price)
         {
             listing.LastFoundAt = now;

@@ -217,7 +217,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled |  |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
-| `Alert` | `OwnerId`, type, watch, listing, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. Only price alerts have a price, and the Owner's system alerts have no watch |
+| `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | Alert, destination, status, attempts, sent at |  |
 | `UndoAction` | User, action, previous state, expires at, used at |  |
 
@@ -377,9 +377,10 @@ The Owner gets an alert at 80% and at 100%. Other users see only that paid check
 
 - A listing can be “not found” for three days before anything changes. Rate limits and other failures don't count.
 - After that, Pounce checks it weekly instead of daily and keeps its history. It's never given up on while someone watches it, so if it comes back, or its source was broken, daily checks carry on by themselves. That can take up to a week.
-- Each person watching it gets one alert. It says whether their other shops are still being checked daily, or that none are. It never hints that anyone else is watching.
+- Each person watching it gets one alert, three days after it went missing or after they started or renewed, whichever is later. It says whether their other shops are still being checked daily, or that none are, as things stand when they look. It never hints that anyone else is watching.
 - The site shows “No longer found” in words, with a “Find another match” button.
-- If more than half of a source's listings checked in the last day weren't found, and there are at least three, the source is probably broken. Only the Owner is alerted. This compares a day rather than a round, because a round often has a single listing.
+- If more than half of a source's listings checked in the last week weren't found, and there are at least three, the source is probably broken. Each listing counts as its latest answer. This compares a week rather than a round, because a round often has a single listing, and listings that have gone are only checked weekly.
+- Then only Owners are alerted, at most once a week, and people hear nothing. Once the source works again, the next check of a listing that's still missing tells them.
 
 ## Alerts
 
@@ -412,7 +413,7 @@ Every alert is saved and shown on the site, whether or not it's also sent by ema
 - A bell in the top bar shows how many are unread, in a way screen readers announce too.
 - It lists the 10 latest alerts, newest first, and each one opens the product it's about. Alerts for a stopped product are hidden, and come back if stopping is undone.
 - Opening an alert marks it as read, and “Mark all as read” clears the count. This is saved to the account, so it's the same on every device. An alert that arrived after the list was shown stays unread.
-- People only ever see their own alerts. Owners also see system alerts, such as a failing source or a budget warning.
+- People only ever see their own alerts. Owners also see system alerts, such as a failing source or a budget warning. These are shared, so one Owner reading one marks it as read for every Owner.
 - The count refreshes when a page opens, not live.
 
 ### Reliability
@@ -588,7 +589,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 - [x] Add the target-price rule and alert records
 - [x] Add the notification tray
-- [ ] Alert people when a listing disappears, or only the Owner if its source looks broken
+- [x] Alert people when a listing disappears, or only the Owner if its source looks broken
 - [ ] Publish to SNS, with retry for unsent alerts
 - [ ] Add the email channel through SES
 - [ ] Add “Connect Discord” and its channel

@@ -29,9 +29,18 @@
                 }
                 @foreach (var alert in _alerts.Latest)
                 {
-                    <MudMenuItem @key="alert.Id" Href="@($"products/{alert.WatchId}")" OnClick="() => Open(alert)">
-                        <MudText Class="@(alert.Read ? "pounce-break" : "pounce-break pounce-strong")">@alert.Product</MudText>
-                        <MudText Typo="Typo.body2">Reached your target: <span class="pounce-price">@Money.Show(alert.Price)</span> at @(alert.Shop)@(alert.IncludesDelivery ? "" : ", delivery not included")</MudText>
+                    <MudMenuItem @key="alert.Id" Href="@(alert.WatchId is { } watch ? $"products/{watch}" : null)" OnClick="() => Open(alert)">
+                        <MudText Class="@(alert.Read ? "pounce-break" : "pounce-break pounce-strong")">@(alert.Product ?? $"{alert.Shop} checks may be broken")</MudText>
+                        <MudText Typo="Typo.body2">
+                            @if (alert.Type == AlertType.TargetPrice)
+                            {
+                                <text>Reached your target: <span class="pounce-price">@Money.Show(alert.Price!.Value)</span> at @(alert.Shop)@(alert.IncludesDelivery ? "" : ", delivery not included")</text>
+                            }
+                            else
+                            {
+                                @Describe(alert)
+                            }
+                        </MudText>
                         <MudText Typo="Typo.caption" HtmlTag="div" Color="Color.Secondary">@(alert.Read ? "" : "Unread, ")@Show(alert.CreatedAt)</MudText>
                     </MudMenuItem>
                 }
@@ -77,7 +86,10 @@
     // If this fails it stays unread, so it's still there to see next time.
     private void Open(AlertSummary alert)
     {
-        if (!alert.Read) _marking = Alerts.ReadAsync(alert.Id);
+        if (alert.Read) return;
+        _marking = Alerts.ReadAsync(alert.Id);
+        // An Owner's alert opens no page, so nothing else would refresh the count.
+        if (alert.WatchId is null) _ = InvokeAsync(LoadAsync);
     }
 
     private async Task ReadAllAsync()
@@ -87,6 +99,17 @@
         if (await marking) await LoadAsync();
         else Toasts.Add("Pounce couldn’t mark your alerts as read. Check your connection, then try again"); // The menu has closed.
     }
+
+    private static string Describe(AlertSummary alert) => alert.Type switch
+    {
+        AlertType.ListingGone => $"No longer found at {alert.Shop}. " + alert.OtherShops switch
+        {
+            0 => "No other shops are being checked daily.",
+            1 => "1 other shop is still checked daily.",
+            var count => $"{count} other shops are still checked daily.",
+        },
+        _ => $"Most {alert.Shop} listings checked recently weren’t found. People haven’t been told.",
+    };
 
     private static string Show(DateTimeOffset when) => when.LocalDateTime.ToString("d MMMM yyyy 'at' HH:mm", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
 }

@@ -9,9 +9,9 @@ namespace Pounce.Web.Tests;
 public class AlertTrayTests : WebTest
 {
     private static readonly DateTimeOffset Today = new(2026, 12, 19, 14, 7, 0, TimeSpan.Zero);
-    private static readonly AlertSummary Kettle = new(Guid.NewGuid(), Guid.NewGuid(), "Kettle", "Amazon", 19.5m, IncludesDelivery: false, Today, Read: false);
-    private static readonly AlertSummary Lamp = new(Guid.NewGuid(), Guid.NewGuid(), "Lamp", "Amazon", 8, IncludesDelivery: true, Today.AddDays(-1), Read: false);
-    private static readonly AlertSummary Old = new(Guid.NewGuid(), Guid.NewGuid(), "Toaster", "Amazon", 30, IncludesDelivery: true, Today.AddDays(-2), Read: true);
+    private static readonly AlertSummary Kettle = new(Guid.NewGuid(), AlertType.TargetPrice, Guid.NewGuid(), "Kettle", "Amazon", 19.5m, IncludesDelivery: false, 0, Today, Read: false);
+    private static readonly AlertSummary Lamp = new(Guid.NewGuid(), AlertType.TargetPrice, Guid.NewGuid(), "Lamp", "Amazon", 8, IncludesDelivery: true, 0, Today.AddDays(-1), Read: false);
+    private static readonly AlertSummary Old = new(Guid.NewGuid(), AlertType.TargetPrice, Guid.NewGuid(), "Toaster", "Amazon", 30, IncludesDelivery: true, 0, Today.AddDays(-2), Read: true);
 
     private readonly BunitAuthorizationContext _signIn;
 
@@ -92,6 +92,39 @@ public class AlertTrayTests : WebTest
 
         layout.WaitForAssertion(() => Assert.Contains("couldn’t mark your alerts as read", layout.FindComponent<MudSnackbarProvider>().Markup));
         Assert.Equal("Alerts, 2 unread", BellName(layout));
+    }
+
+    [Theory]
+    [InlineData(0, "No longer found at Amazon. No other shops are being checked daily.")]
+    [InlineData(1, "No longer found at Amazon. 1 other shop is still checked daily.")]
+    [InlineData(2, "No longer found at Amazon. 2 other shops are still checked daily.")]
+    public void Gone_listing_says_whether_other_shops_are_still_checked(int others, string expected)
+    {
+        var gone = new AlertSummary(Guid.NewGuid(), AlertType.ListingGone, Guid.NewGuid(), "Kettle", "Amazon", null, false, others, Today, Read: false);
+        Alerts.Answer = new(1, [gone]);
+
+        var tray = Open(Show());
+
+        var item = tray.WaitForElement($"a[href='products/{gone.WatchId}']");
+        Assert.Contains(expected, item.TextContent);
+    }
+
+    [Fact]
+    public void Broken_source_is_named_by_its_shop_and_opens_nothing()
+    {
+        var broken = new AlertSummary(Guid.NewGuid(), AlertType.SourceBroken, null, null, "Amazon", null, false, 0, Today, Read: false);
+        Alerts.Answer = new(1, [broken]);
+        var layout = Show();
+        var tray = Open(layout);
+
+        tray.WaitForAssertion(() => Assert.Contains("Amazon checks may be broken", tray.Markup));
+        Assert.Contains("Most Amazon listings checked recently weren’t found.", tray.Markup);
+        Assert.Empty(tray.FindAll("a[href^='products']"));
+
+        tray.WaitForElements("[role=menuitem]").Last().Click();
+
+        layout.WaitForAssertion(() => Assert.Equal("Alerts, none unread", BellName(layout)));
+        Assert.Contains($"read {broken.Id}", Alerts.Calls);
     }
 
     [Fact]
