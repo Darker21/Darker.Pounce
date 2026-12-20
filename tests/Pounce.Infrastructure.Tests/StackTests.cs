@@ -17,7 +17,7 @@ public sealed class Stacks : IDisposable
     public Stacks()
     {
         Publish(_folder, "<script type=\"importmap\">{\r\n}</script>");
-        var app = new App();
+        var app = Stacks.NewApp();
         var environment = new Amazon.CDK.Environment { Account = "111111111111", Region = "eu-west-2" };
         var data = new DataStack(app, "Data", new StackProps { Env = environment });
         var site = new AppStack(app, "App", new AppStackProps { Env = environment, Data = data, PublishFolder = _folder });
@@ -27,6 +27,14 @@ public sealed class Stacks : IDisposable
     }
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    /// <summary>With the settings cdk.json gives a real deployment.</summary>
+    public static App NewApp()
+    {
+        var app = new App();
+        app.Node.SetContext("emailDomain", "example.com");
+        return app;
+    }
 
     /// <summary>Stands in for the published files the stacks include.</summary>
     public static void Publish(string to, string page)
@@ -54,7 +62,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         try
         {
             Stacks.Publish(folder, "<p>No import map</p>");
-            var app = new App();
+            var app = Stacks.NewApp();
             var environment = new Amazon.CDK.Environment { Account = "111111111111", Region = "eu-west-2" };
             var data = new DataStack(app, "Data", new StackProps { Env = environment });
 
@@ -98,7 +106,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
 
     private static string InvitationEmail(string? websiteAddress)
     {
-        var app = new App();
+        var app = Stacks.NewApp();
         if (websiteAddress is not null) app.Node.SetContext("websiteAddress", websiteAddress);
         var data = Template.FromStack(new DataStack(app, "Data", new StackProps()));
         return (string)Assert.Single(Stacks.Find(data, "AWS::Cognito::UserPool"))["AdminCreateUserConfig"]!["InviteMessageTemplate"]!["EmailMessage"]!;
@@ -146,7 +154,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     [Fact]
     public void Api_has_more_processing_power_than_work_nobody_waits_for()
     {
-        int Memory(string handler) => (int)Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == handler)["MemorySize"]!;
+        int Memory(string handler) => (int)Stacks.Find(stacks.App, "AWS::Lambda::Function").Where(f => (string?)f["Handler"] == handler).Max(f => (int)f["MemorySize"]!);
 
         Assert.Equal((1024, 512, 512), (Memory("Pounce.Api"), Memory("Pounce.PriceChecker"), Memory("Pounce.DatabaseSetup")));
     }
@@ -196,7 +204,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
                 .Where(action => action.StartsWith("dsql:") || action == "*").ToList())
             .Where(role => role.Value.Count > 0).ToList();
 
-        Assert.Equal(3, access.Count);
+        Assert.Equal(4, access.Count);
         Assert.All(access, role => Assert.Equal([role.Key.StartsWith("DatabaseSetup") ? "dsql:DbConnectAdmin" : "dsql:DbConnect"], role.Value));
     }
 
@@ -207,11 +215,9 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         var trigger = Assert.Single(resources, r => (string?)r.Value!["Type"] == "Custom::Trigger");
         var functions = resources.Where(r => (string?)r.Value!["Type"] == "AWS::Lambda::Function").ToList();
 
-        foreach (var handler in new[] { "Pounce.Api", "Pounce.PriceChecker" })
-        {
-            var function = functions.Single(f => (string?)f.Value!["Properties"]!["Handler"] == handler).Value!;
-            Assert.Contains(trigger.Key, function["DependsOn"]!.AsArray().Select(d => (string?)d));
-        }
+        var app = functions.Where(f => (string?)f.Value!["Properties"]!["Handler"] is "Pounce.Api" or "Pounce.PriceChecker").ToList();
+        Assert.Equal(3, app.Count);
+        Assert.All(app, function => Assert.Contains(trigger.Key, function.Value!["DependsOn"]!.AsArray().Select(d => (string?)d)));
 
         // Both must be linked to the database user, or the app couldn't sign in.
         var setup = functions.Single(f => (string?)f.Value!["Properties"]!["Handler"] == "Pounce.DatabaseSetup").Value!["Properties"]!;
@@ -219,6 +225,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         Assert.Equal("admin", (string?)settings["Database__User"]);
         Assert.Contains("ApiServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
         Assert.Contains("PriceCheckerServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
+        Assert.Contains("EmailServiceRole", settings["Database__AwsRoles"]!.ToJsonString());
         // Giving up before it has finished could start it twice.
         Assert.True(int.Parse((string)trigger.Value!["Properties"]!["Timeout"]!) > 1000 * (int)setup["Timeout"]!);
     }
@@ -275,10 +282,32 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
 
         Assert.Equal(["PriceChecker"], publishers.Select(p => ((string)p["Roles"]![0]!["Ref"]!).Split("ServiceRole")[0]));
         Assert.Contains($"{{\"Ref\":\"{topic}\"}}", publishers[0].ToJsonString());
-        var checker = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.PriceChecker");
+        var checker = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.PriceChecker" && f["DeadLetterConfig"] is null);
         Assert.Equal(topic, (string?)checker["Environment"]!["Variables"]!["Alerts__TopicArn"]!["Ref"]);
         var https = Assert.Single(Stacks.Find(stacks.App, "AWS::SNS::TopicPolicy")).ToJsonString();
         Assert.Contains("\"aws:SecureTransport\":\"false\"", https);
+    }
+
+    [Fact]
+    public void Email_channel_gets_only_email_alerts_from_the_domain_and_keeps_failures()
+    {
+        var resources = JsonSerializer.SerializeToNode(stacks.App.ToJSON())!["Resources"]!.AsObject();
+        var email = Assert.Single(resources, r => r.Key.StartsWith("Email") && (string?)r.Value!["Type"] == "AWS::Lambda::Function").Value!["Properties"]!;
+        var settings = email["Environment"]!["Variables"]!;
+        Assert.Equal(("Email", "Pounce <alerts@example.com>"), ((string?)settings["Channel"], (string?)settings["Email__From"]));
+
+        var subscription = Assert.Single(Stacks.Find(stacks.App, "AWS::SNS::Subscription"));
+        Assert.Equal(("lambda", "{\"channel\":[\"Email\"]}"), ((string?)subscription["Protocol"], subscription["FilterPolicy"]!.ToJsonString()));
+
+        var queue = Assert.Single(resources, r => (string?)r.Value!["Type"] == "AWS::SQS::Queue");
+        Assert.Equal(queue.Key, (string?)email["DeadLetterConfig"]!["TargetArn"]!["Fn::GetAtt"]![0]);
+        Assert.Equal(14 * 24 * 60 * 60, (int)queue.Value!["Properties"]!["MessageRetentionPeriod"]!);
+
+        var allowed = Stacks.Find(stacks.App, "AWS::IAM::Policy").Single(p => ((string)p["Roles"]![0]!["Ref"]!).StartsWith("EmailServiceRole")).ToJsonString();
+        Assert.Contains("ses:SendEmail", allowed);
+        Assert.Contains("cognito-idp:AdminGetUser", allowed);
+        Assert.DoesNotContain("ssm:", allowed);
+        Assert.Equal("example.com", (string?)Assert.Single(Stacks.Find(stacks.Data, "AWS::SES::EmailIdentity"))["EmailIdentity"]);
     }
 
     [Fact]
@@ -294,7 +323,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     public void App_sends_traces_to_our_own_log_group()
     {
         var functions = Stacks.Find(stacks.App, "AWS::Lambda::Function").Where(f => ((string?)f["Handler"])!.StartsWith("Pounce.")).ToList();
-        Assert.Equal(3, functions.Count);
+        Assert.Equal(4, functions.Count);
         Assert.All(functions, function =>
         {
             var settings = function["Environment"]!["Variables"]!;

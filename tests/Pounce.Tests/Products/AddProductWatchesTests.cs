@@ -40,6 +40,18 @@ public abstract class AddProductWatchesTests(ApiFactory factory, TestDatabase da
     }
 
     [Fact]
+    public async Task Someone_new_is_emailed_by_default_once()
+    {
+        await AcceptedAsync(await AddAsync([Product("Kettle", "1")]));
+        await AcceptedAsync(await AddAsync([Product("Toaster", "2")]));
+
+        await using var connected = await database.ConnectAsync(Stop);
+        var owner = await connected.Users.SingleAsync(Stop);
+        var email = await connected.NotificationDestinations.SingleAsync(Stop);
+        Assert.Equal((owner.Id, ChannelType.Email, true, true), (email.OwnerId, email.Type, email.IsDefault, email.Enabled));
+    }
+
+    [Fact]
     public async Task Several_products_are_saved_together_and_checked_next_round()
     {
         var before = DateTimeOffset.UtcNow.AddSeconds(-1);

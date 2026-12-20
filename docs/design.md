@@ -198,7 +198,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
-| `User` | Id, login provider ID | The app’s own ID is used everywhere else. Added the first time someone saves something. Email is added with alerts |
+| `User` | Id, login provider ID | The app’s own ID is used everywhere else. Added the first time someone saves something. Their email address stays in Cognito |
 | `PriceSource` | Key, enabled, default and maximum checks per day, request limit, free requests, billing day, cost per request | One row per source. Added with the admin screens for source limits. Until then, each source's limits are set in its code |
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
@@ -398,13 +398,15 @@ Users save destinations once on their profile, mark some as defaults, and can ch
 
 | Channel | Phase | Notes |
 | --- | --- | --- |
-| Email | Version one | Sent through Amazon SES to the user’s verified Cognito address |
+| Email | Version one | Sent through Amazon SES from the Owner’s domain to the user’s verified Cognito address, which Pounce never stores. Everyone gets it as a default destination when they’re added |
 | Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL |
 | ntfy | Later | Phone push; can be self-hosted at home |
 | Pushover | Later | Phone push; one-off cost per platform |
 | Custom webhook | Later | Needs the protections below |
 
-SES starts in a sandbox that sends only to verified addresses. That is enough for one user; sharing the app needs a sending domain and AWS approval.
+SES checks the sending domain through three DNS records, which the Owner adds where the domain’s DNS is. SES starts in a sandbox that sends only to verified addresses or domains. That is enough for one user on that domain; sharing the app needs AWS approval to leave the sandbox.
+
+The email Lambda runs the price checker’s package with a setting that makes it the email channel, so there’s still one package to build. Each delivery is sent once, even if SNS hands it over twice. A failed send is tried twice more, then kept in a dead-letter queue for 14 days. A person with no verified address is marked as failed and not tried again, because the alert is still in the tray.
 
 ### Notification tray
 
@@ -591,7 +593,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Add the notification tray
 - [x] Alert people when a listing disappears, or only the Owner if its source looks broken
 - [x] Publish to SNS, with retry for unsent alerts
-- [ ] Add the email channel through SES
+- [x] Add the email channel through SES
 - [ ] Add “Connect Discord” and its channel
 - [ ] Add destinations, defaults, per-watch choices and “Send test”
 - [ ] Recheck sudden drops, and alert the Owner about failing listings

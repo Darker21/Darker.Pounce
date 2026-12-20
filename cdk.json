@@ -3,6 +3,7 @@
   "output": "artifacts/cdk.out",
   "context": {
     "websiteAddress": "https://d8r37cgx9jocf.cloudfront.net",
+    "emailDomain": "darker.software",
     "@aws-cdk/core:defaultCrossStackReferences": "strong",
     "@aws-cdk/core:target-partitions": ["aws"],
     "@aws-cdk/aws-iam:minimizePolicies": true,

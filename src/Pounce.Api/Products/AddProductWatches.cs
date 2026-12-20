@@ -50,9 +50,15 @@ public static class AddProductWatches
         PounceContext database, Guid requestId, List<Wanted> products, string loginId, IPriceSources sources, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        await database.Database.ExecuteSqlAsync(
+        var added = await database.Database.ExecuteSqlAsync(
             $"INSERT INTO pounce.\"user\" (id, login_id) VALUES ({Guid.CreateVersion7()}, {loginId}) ON CONFLICT (login_id) DO NOTHING", cancellationToken);
         var owner = await database.Users.Where(u => u.LoginId == loginId).Select(u => u.Id).SingleAsync(cancellationToken);
+        // Everyone is emailed until they choose otherwise.
+        if (added == 1)
+        {
+            database.NotificationDestinations.Add(new NotificationDestination { OwnerId = owner, Type = ChannelType.Email, Name = "Email", IsDefault = true, CreatedAt = now });
+            await database.SaveChangesAsync(cancellationToken);
+        }
         // Changes no row if this request is already saved, so there's nothing left to do.
         if (await database.Database.ExecuteSqlAsync($"""
             INSERT INTO pounce.watch_request (owner_id, request_id, created_at) VALUES ({owner}, {requestId}, {now}) ON CONFLICT (owner_id, request_id) DO NOTHING
