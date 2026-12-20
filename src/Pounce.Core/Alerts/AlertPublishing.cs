@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Amazon.SimpleNotificationService;
 using Amazon.SimpleNotificationService.Model;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +38,20 @@ public sealed class SnsAlertPublisher(IAmazonSimpleNotificationService sns, stri
         if (Activity.Current?.Id is { } trace) request.MessageAttributes[TraceAttribute] = new MessageAttributeValue { DataType = "String", StringValue = trace };
         await sns.PublishAsync(request, cancellationToken);
     }
+}
+
+/// <summary>What SNS hands a channel's Lambda.</summary>
+public static class SnsDeliveries
+{
+    /// <returns>Each delivery's ID, and the trace it was published in.</returns>
+    public static List<(Guid Delivery, string? Trace)> Read(JsonDocument snsEvent) =>
+    [
+        .. snsEvent.RootElement.GetProperty("Records").EnumerateArray().Select(record => record.GetProperty("Sns")).Select(sns => (
+            Guid.Parse(sns.GetProperty("Message").GetString()!),
+            sns.TryGetProperty("MessageAttributes", out var attributes) && attributes.TryGetProperty(SnsAlertPublisher.TraceAttribute, out var trace)
+                ? trace.GetProperty("Value").GetString()
+                : null)),
+    ];
 }
 
 /// <summary>Runs after each round of checks.</summary>

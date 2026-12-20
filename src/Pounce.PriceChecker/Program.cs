@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Amazon.Lambda.Core;
 using Amazon.Lambda.RuntimeSupport;
 using Microsoft.Extensions.Configuration;
@@ -13,6 +15,9 @@ using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 var configuration = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
 
+// The same package runs the price checker and each channel's Lambda, so there's only one to build and deploy.
+var channel = configuration["Channel"];
+
 var setup = new ServiceCollection()
     .AddLogging(logging => logging
         .AddSimpleConsole(options => options.SingleLine = true)
@@ -23,7 +28,8 @@ var setup = new ServiceCollection()
     .AddSingleton(TimeProvider.System)
     .AddScoped<IPriceCheckJob, PriceCheckJob>()
     .AddAlertPublishing(configuration);
-await setup.AddPriceSourcesAsync(configuration);
+if (channel == "Email") setup.AddEmailChannel(configuration);
+else await setup.AddPriceSourcesAsync(configuration);
 await using var services = setup.BuildServiceProvider(validateScopes: true);
 
 // There's no web host here to start tracing, so ask for it directly.
@@ -36,8 +42,13 @@ if (Environment.GetEnvironmentVariable("AWS_LAMBDA_RUNTIME_API") is null)
     return;
 }
 
-using var bootstrap = LambdaBootstrapBuilder.Create(async (Stream _, ILambdaContext context) =>
+using var bootstrap = LambdaBootstrapBuilder.Create(async (Stream input, ILambdaContext context) =>
 {
+    if (channel is not null)
+    {
+        await SendAsync(input, context.RemainingTime - TimeSpan.FromSeconds(2));
+        return;
+    }
     // Stop a few seconds before Lambda would, so the jobs can finish tidily.
     await RunOnceAsync(context.RemainingTime - TimeSpan.FromSeconds(5));
 }).Build();
@@ -53,6 +64,19 @@ async Task RunOnceAsync(TimeSpan? time)
     await using var scope = services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<IPriceCheckJob>().RunAsync(checking.Token);
     if (scope.ServiceProvider.GetService<IAlertDispatch>() is { } dispatch) await dispatch.RunAsync(sending.Token);
+}
+
+// Lambda tries a failed batch twice more, then keeps it in the dead-letter queue.
+async Task SendAsync(Stream input, TimeSpan time)
+{
+    using var timeout = new CancellationTokenSource(Max(time));
+    using var snsEvent = await JsonDocument.ParseAsync(input, cancellationToken: timeout.Token);
+    foreach (var (delivery, trace) in SnsDeliveries.Read(snsEvent))
+    {
+        using var sending = PounceTelemetry.Source.StartActivity($"send {channel}", ActivityKind.Consumer, trace);
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<EmailChannel>().SendAsync(delivery, timeout.Token);
+    }
 }
 
 static TimeSpan Max(TimeSpan time) => time > TimeSpan.Zero ? time : TimeSpan.Zero;

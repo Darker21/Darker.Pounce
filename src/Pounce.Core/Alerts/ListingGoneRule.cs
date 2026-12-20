@@ -53,4 +53,12 @@ public static class ListingGoneRule
             .Where(watch => !watch.Told && now - (missingSince > watch.Since ? missingSince : watch.Since) >= Listing.MissesAllowed)
             .Select(watch => new Alert { OwnerId = watch.OwnerId, Type = AlertType.ListingGone, WatchId = watch.Id, ListingId = listing.Id, CreatedAt = now })];
     }
+
+    /// <summary>How many of the product's other shops are still checked daily, as things stand now.</summary>
+    public static Task<int> OtherShopsCheckedDailyAsync(PounceContext database, Alert alert, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var lostBefore = now - Listing.MissesAllowed;
+        return database.WatchListings.CountAsync(link => link.OwnerId == alert.OwnerId && link.WatchId == alert.WatchId && link.ListingId != alert.ListingId
+            && database.Listings.Any(l => l.Id == link.ListingId && l.Shop.Enabled && (l.NotFoundSince == null || l.NotFoundSince > lostBefore)), cancellationToken);
+    }
 }

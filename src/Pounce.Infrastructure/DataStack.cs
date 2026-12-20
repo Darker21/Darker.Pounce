@@ -2,6 +2,7 @@ using Amazon.CDK;
 using Amazon.CDK.AWS.Budgets;
 using Amazon.CDK.AWS.Cognito;
 using Amazon.CDK.AWS.DSQL;
+using Amazon.CDK.AWS.SES;
 using Constructs;
 
 namespace Pounce.Infrastructure;
@@ -14,6 +15,12 @@ public sealed class DataStack : Stack
 
     /// <summary>Where Cognito's own sign-in pages are.</summary>
     public UserPoolDomain SignInAddress { get; }
+
+    /// <summary>Alerts are emailed from this domain. Replacing it would need new DNS records.</summary>
+    public EmailIdentity EmailDomain { get; }
+
+    /// <summary>Nobody reads replies, so this address needs no mailbox.</summary>
+    public string EmailFrom { get; }
 
     public DataStack(Construct scope, string id, IStackProps props) : base(scope, id, props)
     {
@@ -50,6 +57,21 @@ public sealed class DataStack : Stack
             Users.AddGroup(role, new UserPoolGroupOptions { GroupName = role });
 
         AddSpendingAlert();
+
+        // SES checks the domain through these DNS records, which the Owner adds where its DNS is. Signing mail with the
+        // domain's own key means it passes the domain's anti-spoofing checks.
+        var domain = (string)Node.GetContext("emailDomain");
+        EmailFrom = $"Pounce <alerts@{domain}>";
+        EmailDomain = new EmailIdentity(this, "EmailDomain", new EmailIdentityProps { Identity = Identity.Domain(domain) });
+        var records = EmailDomain.DkimRecords;
+        for (var i = 0; i < records.Length; i++)
+        {
+            _ = new CfnOutput(this, $"EmailDnsRecord{i + 1}", new CfnOutputProps
+            {
+                Value = $"CNAME {records[i].Name} -> {records[i].Value}",
+                Description = "Add this to the email domain's DNS",
+            });
+        }
 
         _ = new CfnOutput(this, "UserPoolId", new CfnOutputProps { Value = Users.UserPoolId, Description = "Used by deploy/add-user.ps1" });
     }

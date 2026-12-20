@@ -14,6 +14,8 @@ using Amazon.CDK.AWS.S3.Deployment;
 using Amazon.CDK.AWS.Scheduler;
 using Amazon.CDK.AWS.Scheduler.Targets;
 using Amazon.CDK.AWS.SNS;
+using Amazon.CDK.AWS.SNS.Subscriptions;
+using Amazon.CDK.AWS.SQS;
 using Amazon.CDK.AwsApigatewayv2Authorizers;
 using Amazon.CDK.AwsApigatewayv2Integrations;
 using Amazon.CDK.Triggers;
@@ -22,6 +24,7 @@ using Distribution = Amazon.CDK.AWS.CloudFront.Distribution;
 using Function = Amazon.CDK.AWS.Lambda.Function;
 using FunctionProps = Amazon.CDK.AWS.Lambda.FunctionProps;
 using HttpMethod = Amazon.CDK.AWS.Apigatewayv2.HttpMethod;
+using SubscriptionFilter = Amazon.CDK.AWS.SNS.SubscriptionFilter;
 
 namespace Pounce.Infrastructure;
 
@@ -37,6 +40,9 @@ public sealed class AppStackProps : StackProps
 public sealed class AppStack : Stack
 {
     private const string CanopyKey = "/pounce/canopy-api-key";
+
+    /// <summary>The same as SnsAlertPublisher.ChannelAttribute. This project can't use Pounce.Core.</summary>
+    private const string SnsAlertChannel = "channel";
 
     private readonly AppStackProps _props;
     private readonly LogGroup _traces;
@@ -63,13 +69,12 @@ public sealed class AppStack : Stack
                 Resources = [FormatArn(new ArnComponents { Service = "ssm", Resource = "parameter", ResourceName = CanopyKey.TrimStart('/') })],
             }));
         }
-        AddDatabaseSetup(apiFunction, priceChecker);
-
         // Alerts go out through this. Each channel's Lambda subscribes, filtering on SnsAlertPublisher's channel attribute.
         // Messages carry only a delivery ID, so they aren't encrypted at rest.
         var alerts = new Topic(this, "Alerts", new TopicProps { EnforceSSL = true });
         alerts.GrantPublish(priceChecker);
         priceChecker.AddEnvironment("Alerts__TopicArn", alerts.TopicArn);
+        AddDatabaseSetup(apiFunction, priceChecker, AddEmailChannel(alerts));
 
         // A missed round is picked up by the next one, so don't retry.
         _ = new Schedule(this, "PriceCheckSchedule", new ScheduleProps
@@ -133,7 +138,32 @@ public sealed class AppStack : Stack
         _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{website.DistributionDomainName}" });
     }
 
-    private Function AddFunction(string id, string assembly, string folder, Duration timeout, string databaseAccess = "dsql:DbConnect", int memory = 512)
+    /// <summary>
+    /// Runs the price checker's package as the email channel. Lambda tries a failed email twice more, then keeps it in a
+    /// dead-letter queue for two weeks.
+    /// </summary>
+    private Function AddEmailChannel(Topic alerts)
+    {
+        var failed = new Queue(this, "EmailDeadLetters", new QueueProps { RetentionPeriod = Duration.Days(14), EnforceSSL = true });
+        var email = AddFunction("Email", "Pounce.PriceChecker", "price-checker", Duration.Seconds(30), deadLetters: failed);
+        email.AddEnvironment("Channel", "Email");
+        email.AddEnvironment("Email__From", _props.Data.EmailFrom);
+        email.AddEnvironment("Login__UserPoolId", _props.Data.Users.UserPoolId);
+        email.AddEnvironment("Website__Address", Node.TryGetContext("websiteAddress") as string ?? "");
+        _props.Data.EmailDomain.GrantSendEmail(email);
+        _props.Data.Users.Grant(email, "cognito-idp:AdminGetUser");
+        alerts.AddSubscription(new LambdaSubscription(email, new LambdaSubscriptionProps
+        {
+            FilterPolicy = new Dictionary<string, SubscriptionFilter>
+            {
+                [SnsAlertChannel] = SubscriptionFilter.StringFilter(new StringConditions { Allowlist = ["Email"] }),
+            },
+        }));
+        return email;
+    }
+
+    private Function AddFunction(
+        string id, string assembly, string folder, Duration timeout, string databaseAccess = "dsql:DbConnect", int memory = 512, Queue? deadLetters = null)
     {
         var database = _props.Data.Database;
         var function = new Function(this, id, new FunctionProps
@@ -144,6 +174,7 @@ public sealed class AppStack : Stack
             Code = Code.FromAsset(Path.Combine(_props.PublishFolder, folder)),
             MemorySize = memory,
             Timeout = timeout,
+            DeadLetterQueue = deadLetters,
             LogGroup = new LogGroup(this, $"{id}Logs", new LogGroupProps
             {
                 Retention = RetentionDays.TWO_WEEKS,
