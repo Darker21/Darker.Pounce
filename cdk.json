@@ -4,6 +4,7 @@
   "context": {
     "websiteAddress": "https://d8r37cgx9jocf.cloudfront.net",
     "emailDomain": "darker.software",
+    "discordClientId": "1584349838978322612",
     "@aws-cdk/core:defaultCrossStackReferences": "strong",
     "@aws-cdk/core:target-partitions": ["aws"],
     "@aws-cdk/aws-iam:minimizePolicies": true,
