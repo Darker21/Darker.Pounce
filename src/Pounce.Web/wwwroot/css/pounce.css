@@ -170,3 +170,10 @@ summary.pounce-target {
     height: 120px;
     max-width: 100%;
 }
+
+/* Looks like a disabled button but keeps keyboard focus, which a disabled one loses. */
+.mud-button-root[aria-disabled="true"] {
+    color: var(--mud-palette-action-disabled);
+    border-color: var(--mud-palette-action-disabled-background);
+    cursor: default;
+}

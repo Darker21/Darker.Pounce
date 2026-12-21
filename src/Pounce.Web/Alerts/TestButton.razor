@@ -1,0 +1,79 @@
+@* Sends a test to one destination, says what happened next to the button, then waits before another can be sent. *@
+@implements IDisposable
+@inject IAlertDestinations Destinations
+
+<div class="mt-4">
+    @* Not Disabled: that would drop keyboard focus to the top of the page while it waits. *@
+    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" DropShadow="false" OnClick="SendAsync"
+               aria-disabled="@(_waiting > 0 ? "true" : "false")">
+        @(_waiting > 0 ? $"Send again in {_waiting}s" : Label)
+    </MudButton>
+    <div role="status">
+        @if (_result is { } result)
+        {
+            <MudText Class="mt-2" Color="result.Worked ? Color.Success : Color.Error">@result.Text</MudText>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid Destination { get; set; }
+
+    /// <summary>Says what will be sent, so each button on the page has its own name.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>How the destination reads in a sentence, such as "email" or "Discord".</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    /// <summary>The API allows one test a minute, so the button waits as long.</summary>
+    [Parameter]
+    public TimeSpan CoolDown { get; set; } = TimeSpan.FromMinutes(1);
+
+    private readonly CancellationTokenSource _closed = new();
+    private bool _busy;
+    private int _waiting;
+    private (bool Worked, string Text)? _result;
+
+    private async Task SendAsync()
+    {
+        if (_busy || _waiting > 0) return;
+        (_busy, _result) = (true, null);
+        var outcome = await Destinations.TestAsync(Destination);
+        _result = outcome switch
+        {
+            TestOutcome.Sent => (true, $"Test sent. Check your {Name} in a minute or so."),
+            TestOutcome.TooSoon => (false, "You can send another test a minute after the last one."),
+            TestOutcome.Failed => (false, "Pounce couldn’t send the test. Try again in a minute."),
+            _ => (false, "Pounce couldn’t send the test. Check your connection, then try again."),
+        };
+        _busy = false;
+        // With no answer, the API may not have counted it, so they can try again straight away.
+        if (outcome != TestOutcome.NoAnswer) await WaitAsync();
+    }
+
+    private async Task WaitAsync()
+    {
+        for (_waiting = (int)CoolDown.TotalSeconds; _waiting > 0; _waiting--)
+        {
+            StateHasChanged();
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), _closed.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

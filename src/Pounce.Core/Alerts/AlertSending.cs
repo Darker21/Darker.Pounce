@@ -74,6 +74,26 @@ public sealed class AlertSender(
         await database.SaveChangesAsync(CancellationToken.None);
     }
 
+    /// <summary>Sends a fixed message, so people can see where alerts will arrive. Nothing is saved.</summary>
+    /// <exception cref="Exception">If it might work next time, so Lambda tries again.</exception>
+    public async Task SendTestAsync(Guid destinationId, CancellationToken cancellationToken)
+    {
+        await using var database = await databases.ConnectAsync(cancellationToken);
+        var found = await (
+            from destination in database.NotificationDestinations
+            where destination.Id == destinationId && destination.Enabled
+            join user in database.Users on destination.OwnerId equals user.Id
+            select new { destination, user.LoginId }).SingleOrDefaultAsync(cancellationToken);
+        if (found is null) return;
+        var message = new AlertMessage(
+            "Test alert from Pounce",
+            "This is a test. When one of your watches reaches its target price, Pounce will send the alert here.",
+            $"{configuration["Website:Address"]?.TrimEnd('/')}/alerts");
+        var channel = channels.Single(c => c.Type == found.destination.Type);
+        if (!await channel.SendAsync(new Recipient(found.LoginId, found.destination), message, cancellationToken))
+            logger.LogWarning("Test for destination {Destination} can't be sent", destinationId);
+    }
+
     /// <summary>Trying again wouldn't help. The alert is still in the tray.</summary>
     private async Task GiveUpAsync(PounceContext database, NotificationDelivery delivery, string reason)
     {

@@ -215,7 +215,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
-| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
+| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
 | `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
 | `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
@@ -494,7 +494,7 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `POST /alert-destinations/discord` | Member | Connect Discord with the code Discord gave the browser, replacing any channel connected before |
 | `DELETE /alert-destinations/{id}` | Member | Disconnect Discord |
 | `POST /alert-destinations/{id}/undo-disconnect` | Member | Reconnect a channel disconnected in the last 60 seconds |
-| `POST /alert-destinations/{id}/test` | Member | Send a test alert |
+| `POST /alert-destinations/{id}/test` | Member | Send a test through the channel's own Lambda, at most once a minute for each destination |
 | `GET /alerts` | Member | The user's latest alerts and unread count |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | Member | Mark one or all of the user's alerts as read |
 | `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
@@ -597,7 +597,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Publish to SNS, with retry for unsent alerts
 - [x] Add the email channel through SES
 - [x] Add “Connect Discord” and its channel
-- [ ] Add destinations, defaults, per-watch choices and “Send test”
+- [ ] Add destinations, defaults and per-watch choices (“Send test” is done)
 - [ ] Recheck sudden drops, and alert the Owner about failing listings
 
 **Done when** a real price drop reaches both email and Discord once.

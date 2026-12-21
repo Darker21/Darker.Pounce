@@ -26,6 +26,7 @@ Order: Primary before Secondary, then Filled before Outlined before Text.
 - Navigation is a link (`MudLink` or `Href`). Actions are buttons.
 - Labels start with a verb and name the result: "Delete watch", not "OK".
 - `MudIconButton` needs an `aria-label` and a `MudTooltip`.
+- To pause a button that has focus, set `aria-disabled="true"` and ignore clicks instead of `Disabled`, which drops keyboard focus to the top of the page. `pounce.css` greys it out.
 
 ```razor
 <MudButton Variant="Variant.Text" Color="Color.Secondary" DropShadow="false" OnClick="Cancel">Cancel</MudButton>

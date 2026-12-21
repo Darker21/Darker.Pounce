@@ -240,6 +240,10 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .HasColumnType("text")
                         .HasColumnName("settings");
 
+                    b.Property<DateTimeOffset?>("TestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tested_at");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasColumnType("text")

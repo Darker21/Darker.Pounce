@@ -15,7 +15,7 @@ public class AlertDestinationsClientTests
             Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery} {(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken))}".TrimEnd());
             return new HttpResponseMessage(answer)
             {
-                Content = JsonContent.Create(new AlertDestinationList(true, new(true, "https://discord.com/x", null))),
+                Content = JsonContent.Create(new AlertDestinationList(true, null, new(true, "https://discord.com/x", null))),
             };
         }
     }
@@ -31,7 +31,7 @@ public class AlertDestinationsClientTests
     {
         var (client, api) = Make(HttpStatusCode.OK);
 
-        Assert.Equal(new AlertDestinationList(true, new(true, "https://discord.com/x", null)), await client.ListAsync());
+        Assert.Equal(new AlertDestinationList(true, null, new(true, "https://discord.com/x", null)), await client.ListAsync());
         Assert.Equal(["GET /api/alert-destinations"], api.Requests);
     }
 
@@ -46,6 +46,21 @@ public class AlertDestinationsClientTests
 
         Assert.Equal(expected, await client.ConnectDiscordAsync("the code"));
         Assert.Equal(["POST /api/alert-destinations/discord {\"code\":\"the code\"}"], api.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Accepted, TestOutcome.Sent)]
+    [InlineData(HttpStatusCode.TooManyRequests, TestOutcome.TooSoon)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, TestOutcome.Failed)]
+    [InlineData(HttpStatusCode.NotFound, TestOutcome.Failed)]
+    [InlineData(HttpStatusCode.InternalServerError, TestOutcome.NoAnswer)]
+    public async Task Testing_says_what_happened(HttpStatusCode answer, TestOutcome expected)
+    {
+        var (client, api) = Make(answer);
+        var id = Guid.NewGuid();
+
+        Assert.Equal(expected, await client.TestAsync(id));
+        Assert.Equal([$"POST /api/alert-destinations/{id}/test"], api.Requests);
     }
 
     [Theory]

@@ -105,6 +105,21 @@ public abstract class AlertDispatchTests(TestDatabase database) : IAsyncLifetime
         Assert.Equal(("arn:aws:sns:eu-west-2:000000000000:alerts", delivery.ToString()), (sent.TopicArn, sent.Message));
         Assert.Equal("Discord", sent.MessageAttributes[SnsAlertPublisher.ChannelAttribute].StringValue);
         Assert.Equal(trace!.Id, sent.MessageAttributes[SnsAlertPublisher.TraceAttribute].StringValue);
+        Assert.False(sent.MessageAttributes.ContainsKey(SnsAlertPublisher.TestAttribute));
+    }
+
+    [Fact]
+    public async Task Test_carries_the_destination_and_says_it_is_a_test()
+    {
+        var sns = new RecordingSns();
+        var destination = Guid.NewGuid();
+
+        await new SnsAlertPublisher(sns, "arn:aws:sns:eu-west-2:000000000000:alerts").PublishTestAsync(destination, ChannelType.Email, Stop);
+
+        var sent = Assert.Single(sns.Requests);
+        Assert.Equal(destination.ToString(), sent.Message);
+        Assert.Equal(("Email", "true"),
+            (sent.MessageAttributes[SnsAlertPublisher.ChannelAttribute].StringValue, sent.MessageAttributes[SnsAlertPublisher.TestAttribute].StringValue));
     }
 
     [Theory]
@@ -180,6 +195,8 @@ public abstract class AlertDispatchTests(TestDatabase database) : IAsyncLifetime
             Published.Add((deliveryId, channel));
             return Task.CompletedTask;
         }
+
+        public Task PublishTestAsync(Guid destinationId, ChannelType channel, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     /// <summary>Never reaches AWS.</summary>

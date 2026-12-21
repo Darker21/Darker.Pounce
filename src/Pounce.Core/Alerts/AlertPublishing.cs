@@ -16,6 +16,9 @@ public interface IAlertPublisher
 {
     /// <summary>Throws if it wasn't accepted, so it can be tried again.</summary>
     Task PublishAsync(Guid deliveryId, ChannelType channel, CancellationToken cancellationToken);
+
+    /// <summary>Asks the channel to send a test message to one destination. Throws if it wasn't accepted.</summary>
+    Task PublishTestAsync(Guid destinationId, ChannelType channel, CancellationToken cancellationToken);
 }
 
 /// <summary>Sends only the delivery's ID. The channel looks up the rest, so nothing personal passes through SNS.</summary>
@@ -27,15 +30,25 @@ public sealed class SnsAlertPublisher(IAmazonSimpleNotificationService sns, stri
     /// <summary>SNS doesn't pass traces on, so the channel continues the trace from this.</summary>
     public const string TraceAttribute = "traceparent";
 
-    public async Task PublishAsync(Guid deliveryId, ChannelType channel, CancellationToken cancellationToken)
+    /// <summary>Set on a test, whose message is a destination's ID instead of a delivery's.</summary>
+    public const string TestAttribute = "test";
+
+    public Task PublishAsync(Guid deliveryId, ChannelType channel, CancellationToken cancellationToken) =>
+        PublishAsync(deliveryId, channel, test: false, cancellationToken);
+
+    public Task PublishTestAsync(Guid destinationId, ChannelType channel, CancellationToken cancellationToken) =>
+        PublishAsync(destinationId, channel, test: true, cancellationToken);
+
+    private async Task PublishAsync(Guid id, ChannelType channel, bool test, CancellationToken cancellationToken)
     {
         var request = new PublishRequest
         {
             TopicArn = topicArn,
-            Message = deliveryId.ToString(),
+            Message = id.ToString(),
             MessageAttributes = new() { [ChannelAttribute] = new MessageAttributeValue { DataType = "String", StringValue = channel.ToString() } },
         };
         if (Activity.Current?.Id is { } trace) request.MessageAttributes[TraceAttribute] = new MessageAttributeValue { DataType = "String", StringValue = trace };
+        if (test) request.MessageAttributes[TestAttribute] = new MessageAttributeValue { DataType = "String", StringValue = "true" };
         await sns.PublishAsync(request, cancellationToken);
     }
 }
@@ -43,15 +56,17 @@ public sealed class SnsAlertPublisher(IAmazonSimpleNotificationService sns, stri
 /// <summary>What SNS hands a channel's Lambda.</summary>
 public static class SnsDeliveries
 {
-    /// <returns>Each delivery's ID, and the trace it was published in.</returns>
-    public static List<(Guid Delivery, string? Trace)> Read(JsonDocument snsEvent) =>
+    /// <returns>Each delivery's ID, or a test's destination ID, and the trace it was published in.</returns>
+    public static List<(Guid Id, string? Trace, bool Test)> Read(JsonDocument snsEvent) =>
     [
         .. snsEvent.RootElement.GetProperty("Records").EnumerateArray().Select(record => record.GetProperty("Sns")).Select(sns => (
             Guid.Parse(sns.GetProperty("Message").GetString()!),
-            sns.TryGetProperty("MessageAttributes", out var attributes) && attributes.TryGetProperty(SnsAlertPublisher.TraceAttribute, out var trace)
-                ? trace.GetProperty("Value").GetString()
-                : null)),
+            Attribute(sns, SnsAlertPublisher.TraceAttribute),
+            Attribute(sns, SnsAlertPublisher.TestAttribute) == "true")),
     ];
+
+    private static string? Attribute(JsonElement sns, string name) =>
+        sns.TryGetProperty("MessageAttributes", out var attributes) && attributes.TryGetProperty(name, out var value) ? value.GetProperty("Value").GetString() : null;
 }
 
 /// <summary>Runs after each round of checks.</summary>

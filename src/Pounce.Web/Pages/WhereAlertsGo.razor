@@ -36,6 +36,10 @@ else
     <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
         <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Email</MudText>
         <MudText>@(_list.Email ? "On. Alerts are emailed to the address you sign in with." : "Off. Alerts aren’t emailed.")</MudText>
+        @if (_list.Email && _list.EmailId is { } emailId)
+        {
+            <TestButton Destination="emailId" Label="Send test email" Name="email" />
+        }
     </MudPaper>
 
     <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
@@ -53,6 +57,7 @@ else
         else if (_list.Discord.Id is { } id)
         {
             <MudText>Connected. Alerts are posted in the channel you picked.</MudText>
+            <TestButton Destination="id" Label="Send test message" Name="Discord" />
             <MudButton @ref="_disconnect" Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" Class="mt-4" OnClick="() => DisconnectAsync(id)">Disconnect Discord</MudButton>
         }
         else

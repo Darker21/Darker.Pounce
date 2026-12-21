@@ -20,6 +20,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddPounceDatabase(builder.Configuration);
 await builder.Services.AddPriceSourcesAsync(builder.Configuration);
 await builder.Services.AddDiscordConnectAsync(builder.Configuration);
+builder.Services.AddAlertPublishing(builder.Configuration);
 builder.Services.AddPounceTelemetry(
     tracing => tracing.AddAspNetCoreInstrumentation(),
     metrics => metrics.AddAspNetCoreInstrumentation());

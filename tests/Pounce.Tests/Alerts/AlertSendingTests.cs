@@ -167,12 +167,54 @@ public abstract class AlertSendingTests(TestDatabase database) : IAsyncLifetime
         using var snsEvent = JsonDocument.Parse($$$$$"""
             {"Records": [
                 {"Sns": {"Message": "{{{{{first}}}}}", "MessageAttributes": {"traceparent": {"Type": "String", "Value": "00-abc-def-01"}}}},
-                {"Sns": {"Message": "{{{{{second}}}}}"}}
+                {"Sns": {"Message": "{{{{{second}}}}}", "MessageAttributes": {"test": {"Type": "String", "Value": "true"}}}}
             ]}
             """);
 
-        Assert.Equal([(first, "00-abc-def-01"), (second, null)], SnsDeliveries.Read(snsEvent));
+        Assert.Equal([(first, "00-abc-def-01", false), (second, null, true)], SnsDeliveries.Read(snsEvent));
     }
+
+    [Theory]
+    [InlineData(ChannelType.Email)]
+    [InlineData(ChannelType.Discord)]
+    public async Task Test_is_sent_through_the_destinations_own_channel_without_saving_anything(ChannelType channel)
+    {
+        var (_, delivery) = await DeliveryAsync(new Alert { OwnerId = Guid.Empty, Type = AlertType.TargetPrice, Price = 19, CreatedAt = Start },
+            channel: channel, settings: "locked:https://discord.com/api/webhooks/1/secret");
+        var destination = await DestinationOfAsync(delivery);
+
+        await TestAsync(destination);
+
+        var text = channel == ChannelType.Email ? Assert.Single(_email.Sent).Text : Assert.Single(_discord.Requests).Body;
+        Assert.Contains("This is a test.", text);
+        Assert.Contains("https://pounce.example/alerts", text);
+        Assert.Equal((DeliveryStatus.Published, 0), ((await DeliveryStatusAsync(delivery)).Status, (await DeliveryStatusAsync(delivery)).Attempts));
+    }
+
+    [Fact]
+    public async Task Test_for_a_destination_turned_off_or_gone_sends_nothing()
+    {
+        var (_, delivery) = await DeliveryAsync(new Alert { OwnerId = Guid.Empty, Type = AlertType.TargetPrice, Price = 19, CreatedAt = Start },
+            channel: ChannelType.Discord, settings: "locked:https://discord.com/api/webhooks/1/secret", enabled: false);
+
+        await TestAsync(await DestinationOfAsync(delivery));
+        await TestAsync(Guid.NewGuid());
+
+        Assert.Empty(_discord.Requests);
+    }
+
+    [Fact]
+    public async Task Test_without_a_verified_address_sends_nothing()
+    {
+        _directory.Address = null;
+        var (_, delivery) = await DeliveryAsync(new Alert { OwnerId = Guid.Empty, Type = AlertType.TargetPrice, Price = 19, CreatedAt = Start });
+
+        await TestAsync(await DestinationOfAsync(delivery));
+
+        Assert.Empty(_email.Sent);
+    }
+
+    private async Task<Guid> DestinationOfAsync(Guid delivery) => (await DeliveryStatusAsync(delivery)).DestinationId;
 
     [Theory]
     [InlineData("true", "person@example.com")]
@@ -207,12 +249,15 @@ public abstract class AlertSendingTests(TestDatabase database) : IAsyncLifetime
         Assert.Null(sent.Content.Simple.Body.Html);
     }
 
-    private Task SendAsync(Guid delivery)
+    private Task SendAsync(Guid delivery) => Sender().SendAsync(delivery, Stop);
+
+    private Task TestAsync(Guid destination) => Sender().SendTestAsync(destination, Stop);
+
+    private AlertSender Sender()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Website:Address"] = "https://pounce.example/" }).Build();
         IAlertChannel[] channels = [new EmailChannel(_directory, _email), new DiscordChannel(new Discord(new HttpClient(_discord)), new FakeBox())];
-        return new AlertSender(database, channels, new StoppedClock(Start.AddHours(1)), configuration, NullLogger<AlertSender>.Instance)
-            .SendAsync(delivery, Stop);
+        return new AlertSender(database, channels, new StoppedClock(Start.AddHours(1)), configuration, NullLogger<AlertSender>.Instance);
     }
 
     /// <summary>A watch called Kettle at one shop, plus this many other shops still checked daily and one that's gone.</summary>

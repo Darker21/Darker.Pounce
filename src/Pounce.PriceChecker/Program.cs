@@ -77,11 +77,12 @@ async Task SendAsync(Stream input, TimeSpan time)
 {
     using var timeout = new CancellationTokenSource(Max(time));
     using var snsEvent = await JsonDocument.ParseAsync(input, cancellationToken: timeout.Token);
-    foreach (var (delivery, trace) in SnsDeliveries.Read(snsEvent))
+    foreach (var (id, trace, test) in SnsDeliveries.Read(snsEvent))
     {
-        using var sending = PounceTelemetry.Source.StartActivity($"send {channel}", ActivityKind.Consumer, trace);
+        using var sending = PounceTelemetry.Source.StartActivity($"send {channel}{(test ? " test" : "")}", ActivityKind.Consumer, trace);
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AlertSender>().SendAsync(delivery, timeout.Token);
+        var sender = scope.ServiceProvider.GetRequiredService<AlertSender>();
+        await (test ? sender.SendTestAsync(id, timeout.Token) : sender.SendAsync(id, timeout.Token));
     }
 }
 

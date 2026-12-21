@@ -30,6 +30,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
 
     private readonly Clock _clock = new();
     private readonly PretendDiscord _discord = new();
+    private readonly PretendPublisher _publisher = new();
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -46,7 +47,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     {
         var list = await ListAsync();
 
-        Assert.Equal(new AlertDestinationList(true, new DiscordConnection(true, App.ConnectAddress, null)), list);
+        Assert.Equal(new AlertDestinationList(true, null, new DiscordConnection(true, App.ConnectAddress, null)), list);
     }
 
     [Fact]
@@ -146,6 +147,57 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         Assert.Equal(theirs, (await ListAsync("person-2")).Discord.Id);
     }
 
+    [Fact]
+    public async Task Test_is_published_to_its_channel_at_most_once_a_minute()
+    {
+        var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        var email = (await ListAsync()).EmailId!.Value;
+
+        Assert.Equal(HttpStatusCode.Accepted, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{email}/test"));
+        Assert.Equal(HttpStatusCode.Accepted, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{discord}/test"));
+        _clock.Now += TimeSpan.FromSeconds(59);
+        Assert.Equal(HttpStatusCode.TooManyRequests, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{email}/test"));
+        _clock.Now += TimeSpan.FromSeconds(1);
+        Assert.Equal(HttpStatusCode.Accepted, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{email}/test"));
+
+        Assert.Equal([(email, ChannelType.Email), (discord, ChannelType.Discord), (email, ChannelType.Email)], _publisher.Tests);
+    }
+
+    [Fact]
+    public async Task Someone_elses_or_a_disconnected_destination_cannot_be_tested()
+    {
+        var theirs = await ConnectAsync("https://discord.com/api/webhooks/1/theirs", person: "person-2");
+        var mine = await ConnectAsync("https://discord.com/api/webhooks/1/mine");
+        await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{mine}");
+
+        Assert.Equal(HttpStatusCode.NotFound, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{theirs}/test"));
+        Assert.Equal(HttpStatusCode.NotFound, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{mine}/test"));
+        Assert.Empty(_publisher.Tests);
+    }
+
+    [Fact]
+    public async Task Test_that_could_not_be_published_says_so()
+    {
+        var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        _publisher.Works = false;
+
+        var response = await Client().PostAsync($"/api/alert-destinations/{discord}/test", null, Stop);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("Try again in a minute", await response.Content.ReadAsStringAsync(Stop));
+    }
+
+    [Fact]
+    public async Task Tests_need_somewhere_to_publish()
+    {
+        var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+
+        var response = await Client(publishing: false).PostAsync($"/api/alert-destinations/{discord}/test", null, Stop);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("only be sent from the live site", await response.Content.ReadAsStringAsync(Stop));
+    }
+
     private async Task<Guid> ConnectAsync(string webhook, string person = "person-1")
     {
         _discord.Webhook = webhook;
@@ -163,11 +215,12 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         return (await Client(person: person).SendAsync(request, Stop)).StatusCode;
     }
 
-    private HttpClient Client(bool discord = true, string person = "person-1")
+    private HttpClient Client(bool discord = true, string person = "person-1", bool publishing = true)
     {
         var client = factory.WithWebHostBuilder(host => host.ConfigureTestServices(services =>
         {
             services.AddSingleton<IPounceDatabase>(database).AddSingleton<TimeProvider>(_clock);
+            if (publishing) services.AddSingleton<IAlertPublisher>(_publisher);
             if (discord)
             {
                 services.AddSingleton(App).AddSingleton(new Discord(new HttpClient(_discord))).AddSingleton<ISecretBox>(new PrefixBox());
@@ -178,6 +231,21 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     }
 
     private sealed record Created(Guid Id);
+
+    private sealed class PretendPublisher : IAlertPublisher
+    {
+        public bool Works { get; set; } = true;
+        public List<(Guid, ChannelType)> Tests { get; } = [];
+
+        public Task PublishAsync(Guid deliveryId, ChannelType channel, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task PublishTestAsync(Guid destinationId, ChannelType channel, CancellationToken cancellationToken)
+        {
+            if (!Works) throw new HttpRequestException("Down");
+            Tests.Add((destinationId, channel));
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class PrefixBox : ISecretBox
     {
