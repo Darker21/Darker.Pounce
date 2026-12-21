@@ -94,11 +94,11 @@ public class AlertDestinationsTests : WebTest
     }
 
     [Theory]
-    [InlineData(TestOutcome.Sent, "Test sent. Check your email in a minute or so.")]
-    [InlineData(TestOutcome.TooSoon, "You can send another test a minute after the last one.")]
-    [InlineData(TestOutcome.Failed, "Pounce couldn’t send the test. Try again in a minute.")]
-    [InlineData(TestOutcome.NoAnswer, "Check your connection")]
-    public void Email_test_says_what_happened(TestOutcome result, string expected)
+    [InlineData(TestOutcome.Sent, "Test sent. Check your email in a minute or so.", "success", true)]
+    [InlineData(TestOutcome.TooSoon, "You can send another test a minute after the last one.", "error", true)]
+    [InlineData(TestOutcome.Failed, "Pounce couldn’t send the test. Try again in a minute.", "error", true)]
+    [InlineData(TestOutcome.NoAnswer, "Check your connection", "error", false)]
+    public void Email_test_says_what_happened_and_waits_before_another(TestOutcome result, string expected, string colour, bool waits)
     {
         _destinations.Testing = result;
         var page = Open();
@@ -106,7 +106,27 @@ public class AlertDestinationsTests : WebTest
         page.FindAll("button").Single(b => b.TextContent.Trim() == "Send test email").Click();
 
         Assert.Equal([$"test {FakeDestinations.EmailId}"], _destinations.Calls);
-        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains(expected));
+        var said = page.FindAll("[role=status] p").Single(p => p.TextContent.Contains(expected));
+        Assert.Contains($"mud-{colour}-text", said.ClassName);
+        var button = page.FindAll("button").First();
+        Assert.Equal(waits ? "true" : "false", button.GetAttribute("aria-disabled"));
+        button.Click();
+        Assert.Equal(waits ? 1 : 2, _destinations.Calls.Count);
+        Assert.Equal(waits ? "Send again in 60s" : "Send test email", button.TextContent.Trim());
+    }
+
+    [Fact]
+    public void Test_can_be_sent_again_once_the_wait_is_over()
+    {
+        var button = Render<TestButton>(p => p
+            .Add(b => b.Destination, FakeDestinations.EmailId).Add(b => b.Label, "Send test email").Add(b => b.Name, "email")
+            .Add(b => b.CoolDown, TimeSpan.FromSeconds(1)));
+
+        button.Find("button").Click();
+        Assert.Equal("Send again in 1s", button.Find("button").TextContent.Trim());
+
+        button.WaitForAssertion(() => Assert.Equal("Send test email", button.Find("button").TextContent.Trim()), TimeSpan.FromSeconds(5));
+        Assert.Equal("false", button.Find("button").GetAttribute("aria-disabled"));
     }
 
     [Fact]
@@ -115,8 +135,7 @@ public class AlertDestinationsTests : WebTest
         _destinations.Answer = new(true, null, new(true, "https://discord.com/x", Channel));
         var page = Open();
 
-        Assert.Single(page.FindAll("button"), b => b.TextContent.Trim().StartsWith("Send test")).Click();
-        Assert.Equal("Send test message", page.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Send test")).TextContent.Trim());
+        Assert.Single(page.FindAll("button"), b => b.TextContent.Trim() == "Send test message").Click();
 
         Assert.Equal([$"test {Channel}"], _destinations.Calls);
         Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Check your Discord"));
