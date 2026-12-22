@@ -295,6 +295,91 @@ public abstract class PriceCheckJobTests(TestDatabase database) : IAsyncLifetime
         Assert.Single(source.Asked);
     }
 
+    [Fact]
+    public async Task Drop_of_more_than_half_is_checked_again_next_round_before_anyone_is_told()
+    {
+        var listing = await DroppedAsync(before: 100);
+        var source = new FakePriceSource("test", Costs(49.99m));
+
+        await RunAsync(source);
+        var (waiting, prices) = await ReadAsync(listing);
+        Assert.Equal(100, Assert.Single(prices).Price);
+        Assert.Equal(Now.AddMinutes(30), waiting.NextCheckAt);
+        Assert.Empty(await AlertsAsync());
+
+        await Job(database, Now.AddHours(1), source).RunAsync(Stop);
+        var (settled, after) = await ReadAsync(listing);
+        Assert.Equal([49.99m, 100], after.Select(p => p.Price).Order());
+        Assert.Equal(49.99m, Assert.Single(await AlertsAsync()).Price);
+        // It keeps to its usual time of day.
+        Assert.Equal((Now.AddMinutes(-5).AddDays(1), null), (settled.NextCheckAt, settled.DropDueAt));
+        Assert.Equal(2, source.Asked.Count);
+    }
+
+    [Fact]
+    public async Task Drop_that_was_a_mistake_is_never_saved_or_sent()
+    {
+        var listing = await DroppedAsync(before: 100);
+
+        await RunAsync(new FakePriceSource("test", Costs(1)));
+        await Job(database, Now.AddHours(1), new FakePriceSource("test", Costs(99))).RunAsync(Stop);
+
+        Assert.Equal([99, 100], (await ReadAsync(listing)).Prices.Select(p => p.Price).Order());
+        Assert.Empty(await AlertsAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Recheck_that_gets_no_answer_waits_for_the_next_day(bool limited)
+    {
+        var listing = await DroppedAsync(before: 100);
+        await RunAsync(new FakePriceSource("test", Costs(40)));
+
+        await Job(database, Now.AddHours(1), new FakePriceSource("test", limited ? new PriceResult.RateLimited() : new PriceResult.Failed("Closed"))).RunAsync(Stop);
+        Assert.Empty(await AlertsAsync());
+        Assert.Equal(Now.AddMinutes(-5).AddDays(1), (await ReadAsync(listing)).Listing.NextCheckAt);
+
+        await Job(database, Now.AddDays(1), new FakePriceSource("test", Costs(40))).RunAsync(Stop);
+        Assert.Single(await AlertsAsync());
+        Assert.Equal(Now.AddMinutes(-5).AddDays(2), (await ReadAsync(listing)).Listing.NextCheckAt);
+    }
+
+    [Theory]
+    [InlineData("exactly half", 100, 50, 60, 1)]
+    [InlineData("no price before", null, 10, 60, 1)]
+    [InlineData("nobody's target is reached", 100, 40, 30, 0)]
+    public async Task Other_prices_are_saved_straight_away(string when, int? before, int price, int target, int alerts)
+    {
+        var listing = await DroppedAsync(before, target);
+
+        await RunAsync(new FakePriceSource("test", Costs(price)));
+
+        var (saved, prices) = await ReadAsync(listing);
+        Assert.True(prices.Any(p => p.Price == price), when);
+        Assert.Equal(alerts, (await AlertsAsync()).Count);
+        Assert.Equal(Now.AddMinutes(-5).AddDays(1), saved.NextCheckAt);
+    }
+
+    private static PriceResult.Found Costs(decimal price) => new(price, "GBP", Condition.New, Delivery: 0, InStock: true);
+
+    private async Task<Guid> DroppedAsync(decimal? before, decimal target = 60)
+    {
+        var listing = await AddAsync("1", due: Now.AddMinutes(-5));
+        await using var connected = await database.ConnectAsync(Stop);
+        await connected.ProductWatches.ExecuteUpdateAsync(set => set.SetProperty(w => w.TargetPrice, target).SetProperty(w => w.CreatedAt, Now.AddDays(-5)), Stop);
+        if (before is { } price)
+            connected.Add(new PricePoint { ListingId = listing, CheckedAt = Now.AddDays(-1), Price = price, Currency = "GBP", Delivery = 0, Condition = Condition.New });
+        await connected.SaveChangesAsync(Stop);
+        return listing;
+    }
+
+    private async Task<List<Alert>> AlertsAsync()
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        return await connected.Alerts.ToListAsync(Stop);
+    }
+
     private static PriceCheckJob Job(IPounceDatabase database, IPriceSource source) => Job(database, Now, source);
 
     private static PriceCheckJob Job(IPounceDatabase database, DateTimeOffset now, IPriceSource source) =>

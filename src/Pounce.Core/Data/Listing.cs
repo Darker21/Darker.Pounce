@@ -30,4 +30,12 @@ public sealed class Listing
 
     /// <summary>When its source first said it wasn't there. Blank again once it's found. A failed check doesn't change it.</summary>
     public DateTimeOffset? NotFoundSince { get; set; }
+
+    /// <summary>When its source started giving errors instead of an answer. Blank again once it answers. Rate limits don't change it.</summary>
+    public DateTimeOffset? FailingSince { get; set; }
+
+    /// <summary>
+    /// Set while a sudden drop waits to be checked again: when the check that saw it was due, so later checks keep to that time of day.
+    /// </summary>
+    public DateTimeOffset? DropDueAt { get; set; }
 }

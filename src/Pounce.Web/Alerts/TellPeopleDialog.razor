@@ -1,0 +1,21 @@
+@* Asks first, because telling other people can't be taken back. *@
+<MudDialog Class="pounce-dialog">
+    <TitleContent>
+        <MudText Typo="Typo.h3" HtmlTag="h2">@Dialog.Title</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText>Everyone watching a failing @Shop product will be asked to check it’s the right one. They’ll hear under their bell, and by email or Discord if they use them. You can’t undo this.</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" Color="Color.Secondary" DropShadow="false" OnClick="Dialog.Cancel">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="() => Dialog.Close()">Tell people</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Shop { get; set; } = "";
+}

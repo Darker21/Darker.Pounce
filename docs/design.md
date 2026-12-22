@@ -206,7 +206,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `ProductWatch` | `OwnerId`, name, target price, created at, expires at, stopped at, whether it has its own destinations | Checks per day is added with shop groups (blank means use their defaults) |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
-| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
+| `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since, failing since, when a drop being rechecked was due | Unique on source, shop and external ID |
 | `WatchListing` | `OwnerId`, watch, listing, pack size | Unique on `OwnerId` and listing. Pack size is always 1 until the site asks for it |
 | `WatchPause` | `OwnerId`, watch, paused at, resumed at | One row each time an expired watch is renewed |
 | `WatchRequest` | `OwnerId`, request ID, created at | Unique on `OwnerId` and request ID. Stops a request sent twice from being saved twice |
@@ -217,7 +217,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
 | `WatchDestination` | `OwnerId`, watch, destination | Only used when `ProductWatch.OwnDestinations` is true. Then no rows means only the bell |
-| `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, when it was routed to destinations, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
+| `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, when it was routed to destinations, when an Owner passed it on, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
 | `UndoAction` | User, action, previous state, expires at, used at |  |
 
@@ -370,8 +370,17 @@ The Owner gets an alert at 80% and at 100%. Other users see only that paid check
 
 ### Protecting price quality
 
-- A sudden large drop is checked again before any alert is sent.
-- Every listing shows when it was last checked, and the Owner is alerted when one keeps failing.
+- If a price is less than half the last one and would cause an alert, it's checked again in the next hourly round before anyone is told. Until then it isn't saved or shown, because a mistake would stay in the price history. Whatever price the second check finds is believed. If that check fails, the next day's settles it.
+- Each recheck counts towards the source's requests, like any other check.
+- Every listing shows when it was last checked.
+
+### When checks keep failing
+
+- A listing is failing if its source has given errors, with no clear answer, for three days. Rate limits don't count.
+- Owners get one alert each time a listing starts failing, at most once a week for each source. It never names the product, because that would show what someone else watches. The log gives the listing's ID.
+- An Owner can pass it on to the people affected, so they can check they're watching the right product. They're told once each time it fails, under the bell and wherever else their alerts go. The Owner isn't told who or how many they are.
+- It can only be passed on while another listing at that source has had a clear answer in the last day and a half. Otherwise the source itself is probably broken, and there's nothing people could fix.
+- Only people who have been watching for three days since they started or renewed are counted, so it never hints that anyone else is watching.
 
 ### When a listing disappears
 
@@ -500,6 +509,7 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `PUT /product-watches/{id}/alert-destinations` | Member | Choose where one product’s alerts go |
 | `GET /alerts` | Member | The user's latest alerts and unread count |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | Member | Mark one or all of the user's alerts as read |
+| `POST /alerts/{id}/forward` | Owner | Tell the people whose products are failing. Refused while the source itself looks broken |
 | `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
 | `PUT /budgets/{scope}` | Owner | Change a limit or warning level |
 | `POST /budgets/pause` | Owner | Pause or resume paid checks |
@@ -601,7 +611,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Add the email channel through SES
 - [x] Add “Connect Discord” and its channel
 - [x] Add destinations, defaults, per-watch choices and “Send test”
-- [ ] Recheck sudden drops, and alert the Owner about failing listings
+- [x] Recheck sudden drops, and alert the Owner about failing listings
 
 **Done when** a real price drop reaches both email and Discord once.
 

@@ -34,6 +34,10 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTimeOffset?>("ForwardedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("forwarded_at");
+
                     b.Property<bool>("IncludesDelivery")
                         .HasColumnType("boolean")
                         .HasColumnName("includes_delivery");
@@ -113,10 +117,18 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .HasColumnType("text")
                         .HasColumnName("barcode");
 
+                    b.Property<DateTimeOffset?>("DropDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("drop_due_at");
+
                     b.Property<string>("ExternalId")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("external_id");
+
+                    b.Property<DateTimeOffset?>("FailingSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("failing_since");
 
                     b.Property<DateTimeOffset?>("LastCheckedAt")
                         .HasColumnType("timestamp with time zone")

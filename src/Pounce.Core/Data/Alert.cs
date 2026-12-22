@@ -1,6 +1,7 @@
 namespace Pounce.Core.Data;
 
-public enum AlertType { TargetPrice, ListingGone, SourceBroken }
+/// <summary>SourceBroken and ChecksFailing are only for Owners. ProductFailing is what an Owner passes on to the people affected.</summary>
+public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing }
 
 /// <summary>Something one person should know. Always filter on <see cref="OwnerId"/>.</summary>
 public sealed class Alert
@@ -32,6 +33,9 @@ public sealed class Alert
     /// When it was decided where to send this. It's only decided once, so changing destinations later never sends old news.
     /// </summary>
     public DateTimeOffset? RoutedAt { get; set; }
+
+    /// <summary>When an Owner passed a <see cref="AlertType.ChecksFailing"/> alert on to the people affected.</summary>
+    public DateTimeOffset? ForwardedAt { get; set; }
 
     /// <summary>Null means it's unread.</summary>
     public DateTimeOffset? ReadAt { get; set; }

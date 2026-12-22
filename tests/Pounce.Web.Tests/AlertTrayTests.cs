@@ -127,6 +127,86 @@ public class AlertTrayTests : WebTest
         Assert.Contains($"read {broken.Id}", Alerts.Calls);
     }
 
+    private static AlertSummary Failing(Forwarding forwarding) =>
+        new(Guid.NewGuid(), AlertType.ChecksFailing, null, null, "Amazon", null, false, 0, Today, Read: false, forwarding);
+
+    [Fact]
+    public void Owner_can_tell_the_people_whose_products_are_failing()
+    {
+        var failing = Failing(Forwarding.Ready);
+        Alerts.Answer = new(1, [failing]);
+        var layout = Show();
+        var tray = Open(layout);
+        tray.WaitForAssertion(() => Assert.Contains("Some Amazon checks keep failing", tray.Markup));
+        Assert.Contains("the problem is probably with those products", tray.Markup);
+
+        tray.FindAll("[role=menuitem]").Single(item => item.TextContent.Contains("Tell people watching failing Amazon products")).Click();
+        Answer(layout, "Tell people");
+
+        layout.WaitForAssertion(() => Assert.Contains("People will see this under their bell now", layout.FindComponent<MudSnackbarProvider>().Markup));
+        Assert.Contains($"forward {failing.Id}", Alerts.Calls);
+        layout.WaitForAssertion(() => Assert.Equal("Alerts, none unread", BellName(layout)));
+        Assert.Contains("The people watching them have been told.", Open(layout).Markup);
+    }
+
+    [Theory]
+    [InlineData(false, "This has changed since you opened it")]
+    [InlineData(null, "couldn’t tell them")]
+    public void Failing_to_tell_them_says_why(bool? answer, string expected)
+    {
+        (Alerts.Answer, Alerts.CanForward) = (new(1, [Failing(Forwarding.Ready)]), answer);
+        var layout = Show();
+
+        Open(layout).WaitForElements("[role=menuitem]").Last().Click();
+        Answer(layout, "Tell people");
+
+        layout.WaitForAssertion(() => Assert.Contains(expected, layout.FindComponent<MudSnackbarProvider>().Markup));
+    }
+
+    [Fact]
+    public void Cancelling_tells_nobody()
+    {
+        Alerts.Answer = new(1, [Failing(Forwarding.Ready)]);
+        var layout = Show();
+
+        Open(layout).WaitForElements("[role=menuitem]").Last().Click();
+        Answer(layout, "Cancel");
+
+        layout.WaitForAssertion(() => Assert.Empty(layout.FindAll("[role=dialog]")));
+        Assert.Equal(["list"], Alerts.Calls);
+    }
+
+    private static void Answer(IRenderedComponent<MainLayout> layout, string button)
+    {
+        layout.WaitForAssertion(() => Assert.Contains("You can’t undo this", layout.Markup));
+        layout.InvokeAsync(() => layout.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == button).Click());
+    }
+
+    [Theory]
+    [InlineData(Forwarding.SourceFailing, "You can tell people once they’re working.")]
+    [InlineData(Forwarding.NobodyToTell, "Nobody needs telling now.")]
+    [InlineData(Forwarding.Done, "have been told")]
+    public void Nobody_can_be_told_unless_the_shop_is_working(Forwarding forwarding, string expected)
+    {
+        Alerts.Answer = new(1, [Failing(forwarding)]);
+
+        var tray = Open(Show());
+
+        tray.WaitForAssertion(() => Assert.Contains(expected, tray.Markup));
+        Assert.DoesNotContain("Tell people watching", tray.Markup);
+    }
+
+    [Fact]
+    public void Failing_product_says_what_to_check_and_opens_it()
+    {
+        var failing = new AlertSummary(Guid.NewGuid(), AlertType.ProductFailing, Guid.NewGuid(), "Kettle", "Amazon", null, false, 0, Today, Read: false);
+        Alerts.Answer = new(1, [failing]);
+
+        var item = Open(Show()).WaitForElement($"a[href='products/{failing.WatchId}']");
+
+        Assert.Contains("hasn’t been able to get a price at Amazon", item.TextContent);
+    }
+
     [Fact]
     public void Nothing_to_show_says_what_will_appear()
     {

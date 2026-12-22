@@ -81,6 +81,18 @@ public abstract class AlertSendingTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Failing_product_says_what_to_check()
+    {
+        var (_, delivery) = await DeliveryAsync(new Alert { OwnerId = Guid.Empty, Type = AlertType.ProductFailing, CreatedAt = Start });
+
+        await SendAsync(delivery);
+
+        var sent = Assert.Single(_email.Sent);
+        Assert.Equal("Pounce can’t get a price for Kettle at Amazon", sent.Subject);
+        Assert.Contains("stop watching it and add the right one", sent.Text);
+    }
+
+    [Fact]
     public async Task No_verified_address_fails_without_trying_again()
     {
         _directory.Address = null;

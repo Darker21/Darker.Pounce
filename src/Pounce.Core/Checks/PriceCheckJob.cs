@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pounce.Core.Alerts;
 using Pounce.Core.Data;
+using Pounce.Core.Prices;
 using Pounce.Core.Sources;
 using Pounce.Core.Telemetry;
 
@@ -22,6 +23,9 @@ public sealed class PriceCheckJob(
 
     private static readonly TimeSpan Daily = TimeSpan.FromDays(1);
     private static readonly TimeSpan Weekly = TimeSpan.FromDays(7);
+
+    /// <summary>Less than an hour, so the next hourly round picks it up even if it starts a little early.</summary>
+    private static readonly TimeSpan BeforeRecheck = TimeSpan.FromMinutes(30);
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -92,13 +96,28 @@ public sealed class PriceCheckJob(
 
     private async Task<bool> CheckAsync(PounceContext database, Listing listing, CancellationToken cancellationToken)
     {
-        var due = listing.NextCheckAt!.Value;
+        var recheck = listing.DropDueAt is not null;
+        var due = listing.DropDueAt ?? listing.NextCheckAt!.Value;
         var before = TimeBetweenChecks(listing);
         var result = await sources.GetPriceAsync(
             listing.Source, new ListingRef(new ShopRef(listing.Shop.ExternalId), listing.ExternalId), cancellationToken);
         var now = clock.GetUtcNow();
-        // Rate limits and failures say nothing about the listing, so they change nothing here.
-        if (result is PriceResult.Found or PriceResult.NotFound) listing.LastCheckedAt = now;
+        // Rate limits and failures don't say whether it's still there.
+        if (result is PriceResult.Found or PriceResult.NotFound)
+        {
+            listing.LastCheckedAt = now;
+            // If a recheck fails instead, tomorrow's answer settles it.
+            (listing.FailingSince, listing.DropDueAt) = (null, null);
+        }
+        if (result is PriceResult.Failed)
+        {
+            listing.FailingSince ??= now;
+            if (await ChecksFailingRule.ApplyAsync(database, listing, now, CancellationToken.None) is { } alert)
+            {
+                database.Add(alert);
+                logger.LogWarning("Listing {Listing} has failed since {Since}, so Owners were alerted", listing.Id, listing.FailingSince);
+            }
+        }
         if (result is PriceResult.NotFound)
         {
             listing.NotFoundSince ??= now;
@@ -123,15 +142,25 @@ public sealed class PriceCheckJob(
             };
             // Saved together, so a price can't be kept without its alert. Both matter more than the time running out.
             var alerts = await TargetPriceRule.ApplyAsync(database, point, CancellationToken.None);
-            database.Add(point);
-            database.AddRange(alerts);
-            if (alerts.Count > 0) logger.LogInformation("Saved {Alerts} alerts for listing {Listing}", alerts.Count, listing.Id);
+            if (alerts.Count > 0 && !recheck && await IsSuddenDropAsync(database, point))
+            {
+                // Not saved, because a mistake would stay in the price history.
+                listing.DropDueAt = due;
+                logger.LogInformation("Listing {Listing} dropped by more than half, so it will be checked again before anyone is told", listing.Id);
+            }
+            else
+            {
+                database.Add(point);
+                database.AddRange(alerts);
+                if (alerts.Count > 0) logger.LogInformation("Saved {Alerts} alerts for listing {Listing}", alerts.Count, listing.Id);
+            }
         }
 
         var between = TimeBetweenChecks(listing);
+        if (listing.DropDueAt is not null && !recheck) listing.NextCheckAt = now + BeforeRecheck;
+        else if (recheck || between != before) listing.NextCheckAt = NextCheck(due, now, between);
         if (between != before)
         {
-            listing.NextCheckAt = NextCheck(due, now, between);
             logger.LogInformation("Listing {Listing} will now be checked every {Days} days", listing.Id, between.Days);
         }
 
@@ -148,5 +177,12 @@ public sealed class PriceCheckJob(
             database.ChangeTracker.Clear();
             return false;
         }
+    }
+
+    private static async Task<bool> IsSuddenDropAsync(PounceContext database, PricePoint found)
+    {
+        var last = await database.PricePoints.AsNoTracking().Where(p => p.ListingId == found.ListingId)
+            .OrderByDescending(p => p.CheckedAt).FirstOrDefaultAsync(CancellationToken.None);
+        return last is not null && ItemPrice.Of(found, 1).Amount < ItemPrice.Of(last, 1).Amount / 2;
     }
 }

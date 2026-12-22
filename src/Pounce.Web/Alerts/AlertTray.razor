@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject IAlertService Alerts
+@inject IDialogService Dialogs
 @inject NavigationManager Navigation
 @inject ISnackbar Toasts
 
@@ -30,7 +31,7 @@
                 @foreach (var alert in _alerts.Latest)
                 {
                     <MudMenuItem @key="alert.Id" Href="@(alert.WatchId is { } watch ? $"products/{watch}" : null)" OnClick="() => Open(alert)">
-                        <MudText Class="@(alert.Read ? "pounce-break" : "pounce-break pounce-strong")">@(alert.Product ?? $"{alert.Shop} checks may be broken")</MudText>
+                        <MudText Class="@(alert.Read ? "pounce-break" : "pounce-break pounce-strong")">@(alert.Product ?? (alert.Type == AlertType.ChecksFailing ? $"Some {alert.Shop} checks keep failing" : $"{alert.Shop} checks may be broken"))</MudText>
                         <MudText Typo="Typo.body2">
                             @if (alert.Type == AlertType.TargetPrice)
                             {
@@ -43,6 +44,10 @@
                         </MudText>
                         <MudText Typo="Typo.caption" HtmlTag="div" Color="Color.Secondary">@(alert.Read ? "" : "Unread, ")@Show(alert.CreatedAt)</MudText>
                     </MudMenuItem>
+                    @if (alert.Forwarding == Forwarding.Ready)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Forward" OnClick="() => ForwardAsync(alert)">Tell people watching failing @alert.Shop products</MudMenuItem>
+                    }
                 }
             }
         </MudMenu>
@@ -100,6 +105,22 @@
         else Toasts.Add("Pounce couldn’t mark your alerts as read. Check your connection, then try again"); // The menu has closed.
     }
 
+    // The menu waits for this, so it stays open behind the dialog. Closing it first would take keyboard focus out of the dialog.
+    private async Task ForwardAsync(AlertSummary alert)
+    {
+        var dialog = await Dialogs.ShowAsync<TellPeopleDialog>(
+            "Tell people their product is failing?", new DialogParameters<TellPeopleDialog> { { d => d.Shop, alert.Shop } },
+            new DialogOptions { CloseOnEscapeKey = true });
+        if (await dialog.Result is not { Canceled: false }) return;
+        Toasts.Add(await Alerts.ForwardAsync(alert.Id) switch
+        {
+            true => "People will see this under their bell now, and anywhere else they get alerts after the next round of checks",
+            false => "This has changed since you opened it. Open your alerts to see how it is now",
+            null => "Pounce couldn’t tell them. Check your connection, then try again",
+        });
+        await LoadAsync();
+    }
+
     private static string Describe(AlertSummary alert) => alert.Type switch
     {
         AlertType.ListingGone => $"No longer found at {alert.Shop}. " + alert.OtherShops switch
@@ -107,6 +128,14 @@
             0 => "No other shops are being checked daily.",
             1 => "1 other shop is still checked daily.",
             var count => $"{count} other shops are still checked daily.",
+        },
+        AlertType.ProductFailing => $"Pounce hasn’t been able to get a price at {alert.Shop} for a few days. It may no longer be sold new, or it may be the wrong product. If it’s wrong, stop watching it and add the right one.",
+        AlertType.ChecksFailing => $"Some {alert.Shop} products have had no price for three days. " + alert.Forwarding switch
+        {
+            Forwarding.Ready => $"Other {alert.Shop} checks are working, so the problem is probably with those products.",
+            Forwarding.SourceFailing => $"No other {alert.Shop} checks have worked lately, so {alert.Shop} checks may be broken. You can tell people once they’re working.",
+            Forwarding.Done => "The people watching them have been told.",
+            _ => "Nobody needs telling now.",
         },
         _ => $"Most {alert.Shop} listings checked recently weren’t found. People haven’t been told.",
     };
