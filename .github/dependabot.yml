@@ -7,6 +7,11 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    ignore:
+      # Lambda only runs long-term support versions of .NET, so stay on 10 until it has 12.
+      # Then remove this and the matching NuGet rules, and upgrade everything together.
+      - dependency-name: "dotnet-sdk"
+        update-types: ["version-update:semver-major"]
 
   # Every project in Pounce.slnx, and .config/dotnet-tools.json
   - package-ecosystem: "nuget"
@@ -18,6 +23,19 @@ updates:
       # The AWS SDK has a patch release most weeks, often several. Security fixes still arrive.
       - dependency-name: "AWSSDK.*"
         update-types: ["version-update:semver-patch"]
+      # These share .NET's major version, so they stay on 10 with the SDK above.
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+        update-types: ["version-update:semver-major"]
     groups:
       # Major versions aren't grouped, so one that breaks something can't hold up the rest.
       # A package joins the first group it matches, so keep AWS first.
