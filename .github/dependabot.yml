@@ -1,17 +1,48 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
-
+# Dependabot opens a pull request when something here has a newer version.
+# Options: https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 version: 2
 updates:
-  - package-ecosystem: "dotnet-sdk" # See documentation for possible values
-    directory: "/" # Location of package manifests
+  # global.json
+  - package-ecosystem: "dotnet-sdk"
+    directory: "/"
     schedule:
       interval: "monthly"
 
+  # Every project in Pounce.slnx, and .config/dotnet-tools.json
   - package-ecosystem: "nuget"
-    directory: "src"
-    patterms: ["**/*.csproj"]
+    directory: "/"
+    exclude-paths: ["spikes/**"]
     schedule:
       interval: "daily"
+    ignore:
+      # The AWS SDK has a patch release most weeks, often several. Security fixes still arrive.
+      - dependency-name: "AWSSDK.*"
+        update-types: ["version-update:semver-patch"]
+    groups:
+      # Major versions aren't grouped, so one that breaks something can't hold up the rest.
+      # A package joins the first group it matches, so keep AWS first.
+      aws:
+        patterns: ["AWSSDK.*", "Amazon.*", "Constructs"]
+        update-types: ["minor", "patch"]
+      nuget:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      nuget-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # The AWS CDK command in package.json
+  - package-ecosystem: "npm"
+    directory: "/"
+    exclude-paths: ["spikes/**"]
+    schedule:
+      interval: "weekly"
+
+  # "/" means .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
