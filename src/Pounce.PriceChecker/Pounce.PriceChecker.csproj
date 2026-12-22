@@ -8,7 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.RuntimeSupport" Version="2.3.3" />
     <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
