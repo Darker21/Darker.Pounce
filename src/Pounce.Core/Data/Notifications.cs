@@ -32,6 +32,25 @@ public sealed class NotificationDestination
     public required DateTimeOffset CreatedAt { get; init; }
 }
 
+/// <summary>Somewhere one watch's alerts go instead of the defaults. Always filter on <see cref="OwnerId"/>.</summary>
+public sealed class WatchDestination
+{
+    public required Guid OwnerId { get; init; }
+    public required Guid WatchId { get; init; }
+    public required Guid DestinationId { get; init; }
+
+    /// <param name="own">The watch's <see cref="ProductWatch.OwnDestinations"/>.</param>
+    /// <param name="chosen">Every destination it chose, including any disconnected since.</param>
+    /// <param name="connected">The person's destinations that still work.</param>
+    /// <returns>Where its alerts go, or null for the defaults. If everything it chose has gone, it's the defaults, so alerts don't quietly stop.</returns>
+    public static IReadOnlyList<Guid>? Choices(bool? own, IReadOnlyCollection<Guid> chosen, IReadOnlyCollection<Guid> connected)
+    {
+        if (own != true) return null;
+        var working = chosen.Where(connected.Contains).ToList();
+        return chosen.Count > 0 && working.Count == 0 ? null : working;
+    }
+}
+
 public enum DeliveryStatus { Waiting, Published, Sent, Failed }
 
 /// <summary>

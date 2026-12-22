@@ -1,0 +1,62 @@
+@inject IAlertDestinations Destinations
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+    <MudText Typo="Typo.h4" HtmlTag="h3" Class="mb-2 pounce-break">@Channel.Name</MudText>
+    <DefaultSwitch Destination="Channel" Name="@Channel.Name" Changed="Changed" />
+    <MudTextField @bind-Value="_name" Label="Name in Pounce" Variant="Variant.Outlined" MaxLength="50" Class="mt-4"
+                  Error="_problem is not null" ErrorText="@_problem" />
+    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" DropShadow="false" Class="mt-2" OnClick="RenameAsync"
+               aria-label="@($"Save name for {Channel.Name}")">Save name</MudButton>
+    <div role="status">
+        @if (_saved)
+        {
+            <MudText Class="mt-2" Color="Color.Success">Name saved</MudText>
+        }
+    </div>
+    <TestButton Destination="Channel.Id!.Value" Label="@($"Send test to {Channel.Name}")" Name="Discord" />
+    <MudButton @ref="_disconnect" Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" Class="mt-4 pounce-break" OnClick="Disconnect">Disconnect @Channel.Name</MudButton>
+</MudPaper>
+
+@code {
+    private string _name = "";
+    private string? _shown, _problem;
+    private bool _saved, _busy;
+    private MudButton? _disconnect;
+
+    [Parameter, EditorRequired]
+    public AlertDestination Channel { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    [Parameter]
+    public EventCallback Disconnect { get; set; }
+
+    public ValueTask FocusAsync() => _disconnect?.FocusAsync() ?? ValueTask.CompletedTask;
+
+    protected override void OnParametersSet()
+    {
+        // Changing something else reloads the page's list, which mustn't lose a name they're typing.
+        if (_shown == Channel.Name) return;
+        _name = _shown = Channel.Name;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (_busy) return;
+        (_saved, _problem) = (false, string.IsNullOrWhiteSpace(_name) ? "Enter a name" : null);
+        if (_problem is not null) return;
+        _busy = true;
+        var result = await Destinations.ChangeAsync(Channel.Id!.Value, name: _name.Trim());
+        _busy = false;
+        _problem = result switch
+        {
+            ChangeResult.Saved => null,
+            ChangeResult.Refused => "You already use that name. Enter a different one",
+            _ => "Pounce couldn’t save that. Check your connection, then try again",
+        };
+        if (result != ChangeResult.Saved) return;
+        _saved = true;
+        await Changed.InvokeAsync();
+    }
+}

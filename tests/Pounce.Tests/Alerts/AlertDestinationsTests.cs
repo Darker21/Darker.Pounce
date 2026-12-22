@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pounce.Api.Alerts;
+using Pounce.Api.Products;
 using Pounce.Core.Alerts;
 using Pounce.Core.Data;
 using Pounce.Tests.Data;
@@ -47,7 +48,8 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     {
         var list = await ListAsync();
 
-        Assert.Equal(new AlertDestinationList(true, null, new DiscordConnection(true, App.ConnectAddress, null)), list);
+        Assert.Equal([new AlertDestination(null, "Email", "Email", true)], list.Destinations);
+        Assert.Equal(new DiscordConnection(true, App.ConnectAddress), list.Discord);
     }
 
     [Fact]
@@ -55,7 +57,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     {
         var client = Client(discord: false);
 
-        Assert.Equal(new DiscordConnection(false, null, null), (await client.GetFromJsonAsync<AlertDestinationList>("/api/alert-destinations", Stop))!.Discord);
+        Assert.Equal(new DiscordConnection(false, null), (await client.GetFromJsonAsync<AlertDestinationList>("/api/alert-destinations", Stop))!.Discord);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/alert-destinations/discord", new { code = "c" }, Stop)).StatusCode);
     }
 
@@ -64,7 +66,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     {
         var id = await ConnectAsync("https://discord.com/api/webhooks/1/first");
 
-        Assert.Equal(id, (await ListAsync()).Discord.Id);
+        Assert.Equal(new AlertDestination(id, "Discord", "Discord", true), (await ListAsync()).Destinations[1]);
         await using var connected = await database.ConnectAsync(Stop);
         var owner = await connected.Users.SingleAsync(Stop);
         var saved = await connected.NotificationDestinations.SingleAsync(d => d.Type == ChannelType.Discord, Stop);
@@ -73,18 +75,104 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     }
 
     [Fact]
-    public async Task Connecting_again_replaces_the_old_channel()
+    public async Task Connecting_again_adds_a_channel_that_is_not_a_default()
     {
         var first = await ConnectAsync("https://discord.com/api/webhooks/1/first");
         _clock.Now += TimeSpan.FromMinutes(5);
         var second = await ConnectAsync("https://discord.com/api/webhooks/1/second");
 
-        Assert.Equal(second, (await ListAsync()).Discord.Id);
-        await using var connected = await database.ConnectAsync(Stop);
-        var old = await connected.NotificationDestinations.SingleAsync(d => d.Id == first, Stop);
-        Assert.Equal((false, _clock.Now), (old.Enabled, old.DisconnectedAt));
-        // It can't come back while the new one is connected.
-        Assert.Equal(HttpStatusCode.Conflict, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{first}/undo-disconnect"));
+        Assert.Equal(
+            [new(first, "Discord", "Discord", true), new(second, "Discord", "Discord 2", false)],
+            (await ListAsync()).Destinations.Skip(1));
+        // One can go and come back without touching the other.
+        await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{first}");
+        Assert.Equal([second], await ChannelsAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{first}/undo-disconnect"));
+        Assert.Equal([first, second], await ChannelsAsync());
+    }
+
+    [Fact]
+    public async Task Channel_can_be_renamed_and_email_turned_off_without_changing_anything_else()
+    {
+        var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        var email = await EmailAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync(discord, new { name = "  Deals  " }));
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync(email, new { isDefault = false }));
+
+        Assert.Equal([new(email, "Email", "Email", false), new(discord, "Discord", "Deals", true)], (await ListAsync()).Destinations);
+    }
+
+    [Fact]
+    public async Task Names_must_be_there_short_and_different()
+    {
+        var first = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        await ConnectAsync("https://discord.com/api/webhooks/1/second");
+
+        foreach (var name in new[] { " ", new string('a', 51), "discord 2", "Email" })
+            Assert.Equal(HttpStatusCode.BadRequest, await ChangeAsync(first, new { name }));
+        Assert.Equal(HttpStatusCode.BadRequest, await ChangeAsync(await EmailAsync(), new { name = "Mail" }));
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync(first, new { name = new string('a', 50) }));
+    }
+
+    [Fact]
+    public async Task Someone_elses_or_a_disconnected_destination_cannot_be_changed()
+    {
+        var theirs = await ConnectAsync("https://discord.com/api/webhooks/1/theirs", person: "person-2");
+        var mine = await ConnectAsync("https://discord.com/api/webhooks/1/mine");
+        await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{mine}");
+
+        Assert.Equal(HttpStatusCode.NotFound, await ChangeAsync(theirs, new { name = "Mine now", isDefault = false }));
+        Assert.Equal(HttpStatusCode.NotFound, await ChangeAsync(mine, new { isDefault = false }));
+        Assert.Equal(new AlertDestination(theirs, "Discord", "Discord", true), (await ListAsync("person-2")).Destinations[1]);
+    }
+
+    [Fact]
+    public async Task Product_uses_the_defaults_until_it_chooses_and_can_choose_only_the_bell()
+    {
+        var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        var watch = await WatchAsync("person-1");
+        Assert.Null(await ChoiceAsync(watch));
+
+        Assert.Equal(HttpStatusCode.NoContent, await ChooseAsync(watch, [discord, discord]));
+        Assert.Equal([discord], await ChoiceAsync(watch));
+        Assert.Equal(HttpStatusCode.NoContent, await ChooseAsync(watch, []));
+        Assert.Equal([], await ChoiceAsync(watch));
+        Assert.Equal(HttpStatusCode.NoContent, await ChooseAsync(watch, null));
+        Assert.Null(await ChoiceAsync(watch));
+    }
+
+    [Fact]
+    public async Task Product_goes_back_to_the_defaults_if_everything_it_chose_is_disconnected()
+    {
+        var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        var watch = await WatchAsync("person-1");
+        await ChooseAsync(watch, [discord]);
+
+        await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{discord}");
+        Assert.Null(await ChoiceAsync(watch));
+        Assert.Equal(HttpStatusCode.BadRequest, await ChooseAsync(watch, [discord]));
+
+        await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{discord}/undo-disconnect");
+        Assert.Equal([discord], await ChoiceAsync(watch));
+    }
+
+    [Fact]
+    public async Task Nobody_can_use_someone_elses_destination_or_change_their_product()
+    {
+        var theirs = await ConnectAsync("https://discord.com/api/webhooks/1/theirs", person: "person-2");
+        var theirWatch = await WatchAsync("person-2");
+        var mine = await ConnectAsync("https://discord.com/api/webhooks/1/mine");
+        var watch = await WatchAsync("person-1");
+        var stopped = await WatchAsync("person-1", stopped: true);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await ChooseAsync(watch, [mine, theirs]));
+        Assert.Equal(HttpStatusCode.BadRequest, await ChooseAsync(watch, [Guid.NewGuid()]));
+        Assert.Null(await ChoiceAsync(watch));
+        Assert.Equal(HttpStatusCode.NotFound, await ChooseAsync(theirWatch, []));
+        Assert.Equal(HttpStatusCode.NotFound, await SendAsync(HttpMethod.Get, $"/api/product-watches/{theirWatch}/alert-destinations"));
+        Assert.Equal(HttpStatusCode.NotFound, await ChooseAsync(stopped, []));
+        Assert.Null(await ChoiceAsync(theirWatch, "person-2"));
     }
 
     [Fact]
@@ -113,11 +201,11 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         var id = await ConnectAsync("https://discord.com/api/webhooks/1/first");
 
         Assert.Equal(HttpStatusCode.NoContent, await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{id}"));
-        Assert.Null((await ListAsync()).Discord.Id);
+        Assert.Empty(await ChannelsAsync());
         _clock.Now += TimeSpan.FromSeconds(60);
         Assert.Equal(HttpStatusCode.NoContent, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{id}/undo-disconnect"));
 
-        Assert.Equal(id, (await ListAsync()).Discord.Id);
+        Assert.Equal([id], await ChannelsAsync());
     }
 
     [Fact]
@@ -130,7 +218,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         _clock.Now += TimeSpan.FromSeconds(11);
 
         Assert.Equal(HttpStatusCode.Conflict, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{id}/undo-disconnect"));
-        Assert.Null((await ListAsync()).Discord.Id);
+        Assert.Empty(await ChannelsAsync());
     }
 
     [Fact]
@@ -143,15 +231,15 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         Assert.Equal(HttpStatusCode.NotFound, await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{theirs}"));
         Assert.Equal(HttpStatusCode.NotFound, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{theirs}/undo-disconnect"));
         Assert.Equal(HttpStatusCode.NotFound, await SendAsync(HttpMethod.Delete, $"/api/alert-destinations/{email}", person: "person-2"));
-        Assert.Null((await ListAsync()).Discord.Id);
-        Assert.Equal(theirs, (await ListAsync("person-2")).Discord.Id);
+        Assert.Empty(await ChannelsAsync());
+        Assert.Equal([theirs], await ChannelsAsync("person-2"));
     }
 
     [Fact]
     public async Task Test_is_published_to_its_channel_at_most_once_a_minute()
     {
         var discord = await ConnectAsync("https://discord.com/api/webhooks/1/first");
-        var email = (await ListAsync()).EmailId!.Value;
+        var email = await EmailAsync();
 
         Assert.Equal(HttpStatusCode.Accepted, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{email}/test"));
         Assert.Equal(HttpStatusCode.Accepted, await SendAsync(HttpMethod.Post, $"/api/alert-destinations/{discord}/test"));
@@ -208,6 +296,37 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
 
     private async Task<AlertDestinationList> ListAsync(string person = "person-1") =>
         (await Client(person: person).GetFromJsonAsync<AlertDestinationList>("/api/alert-destinations", Stop))!;
+
+    private async Task<Guid> EmailAsync() => (await ListAsync()).Destinations[0].Id!.Value;
+
+    private async Task<IEnumerable<Guid>> ChannelsAsync(string person = "person-1") =>
+        (await ListAsync(person)).Destinations.Where(d => d.Type == "Discord").Select(d => d.Id!.Value);
+
+    private async Task<HttpStatusCode> ChangeAsync(Guid id, object change) =>
+        (await Client().PutAsJsonAsync($"/api/alert-destinations/{id}", change, Stop)).StatusCode;
+
+    private async Task<HttpStatusCode> ChooseAsync(Guid watch, Guid[]? destinationIds) =>
+        (await Client().PutAsJsonAsync($"/api/product-watches/{watch}/alert-destinations", new { destinationIds }, Stop)).StatusCode;
+
+    private async Task<IReadOnlyList<Guid>?> ChoiceAsync(Guid watch, string person = "person-1") =>
+        (await Client(person: person).GetFromJsonAsync<WatchDestinationChoice>($"/api/product-watches/{watch}/alert-destinations", Stop))!.DestinationIds;
+
+    private async Task<Guid> WatchAsync(string person, bool stopped = false)
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        var watch = new ProductWatch
+        {
+            OwnerId = await connected.Users.Where(u => u.LoginId == person).Select(u => u.Id).SingleAsync(Stop),
+            Name = "Kettle",
+            TargetPrice = 20,
+            CreatedAt = _clock.Now,
+            ExpiresAt = _clock.Now.AddDays(90),
+            StoppedAt = stopped ? _clock.Now : null,
+        };
+        connected.Add(watch);
+        await connected.SaveChangesAsync(Stop);
+        return watch.Id;
+    }
 
     private async Task<HttpStatusCode> SendAsync(HttpMethod method, string address, string person = "person-1")
     {

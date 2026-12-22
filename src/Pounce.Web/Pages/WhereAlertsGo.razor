@@ -9,7 +9,7 @@
 <PageTitle>Where alerts go - Pounce</PageTitle>
 
 <MudText Typo="Typo.h1" Class="mb-2">Where alerts go</MudText>
-<MudText Class="mb-6">Every alert appears under the bell. Pounce can also send it to these places.</MudText>
+<MudText Class="mb-6">Every alert appears under the bell. Pounce can also send it to the places switched on here, unless you’ve chosen others on a product’s page.</MudText>
 
 <div role="alert">
     @if (_failed)
@@ -35,35 +35,42 @@ else
 {
     <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
         <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Email</MudText>
-        <MudText>@(_list.Email ? "On. Alerts are emailed to the address you sign in with." : "Off. Alerts aren’t emailed.")</MudText>
-        @if (_list.Email && _list.EmailId is { } emailId)
+        <MudText>Pounce emails the address you sign in with.</MudText>
+        @if (_list.Destinations.FirstOrDefault(d => d is { Type: "Email", Id: not null }) is { } email)
         {
-            <TestButton Destination="emailId" Label="Send test email" Name="email" />
+            <DefaultSwitch Destination="email" Name="email" Changed="LoadAsync" />
+            <TestButton Destination="email.Id!.Value" Label="Send test email" Name="email" />
+        }
+        else
+        {
+            <MudText>It’s on. You can turn it off once you’ve added a product.</MudText>
         }
     </MudPaper>
 
     <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6">
         <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Discord</MudText>
         <div role="status">
-            @if (Discord == "connected" && _list.Discord.Id is not null)
+            @if (Discord == "connected" && Channels.Count > 0)
             {
-                <MudAlert Severity="Severity.Success" Class="mb-4">Discord is connected</MudAlert>
+                <MudAlert Severity="Severity.Success" Class="mb-4">@(Channels.Count == 1 ? "Discord is connected" : "Another Discord channel is connected. Name it, then switch it on for all products or choose it on a product’s page")</MudAlert>
             }
         </div>
+        @foreach (var channel in Channels)
+        {
+            <DiscordChannelCard @key="channel.Id" @ref="_cards[channel.Id!.Value]" Channel="channel" Changed="LoadAsync" Disconnect="() => DisconnectAsync(channel)" />
+        }
         @if (!_list.Discord.Available)
         {
             <MudText>Discord isn’t set up yet. An Owner needs to add Pounce’s Discord app first.</MudText>
         }
-        else if (_list.Discord.Id is { } id)
-        {
-            <MudText>Connected. Alerts are posted in the channel you picked.</MudText>
-            <TestButton Destination="id" Label="Send test message" Name="Discord" />
-            <MudButton @ref="_disconnect" Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" Class="mt-4" OnClick="() => DisconnectAsync(id)">Disconnect Discord</MudButton>
-        }
-        else
+        else if (Channels.Count == 0)
         {
             <MudText>Not connected. Connect Discord to pick a channel for Pounce to post alerts in.</MudText>
             <MudButton @ref="_connect" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="mt-4" OnClick="ConnectAsync">Connect Discord</MudButton>
+        }
+        else
+        {
+            <MudButton @ref="_connect" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="ConnectAsync">Connect another channel</MudButton>
         }
     </MudPaper>
 }
@@ -73,9 +80,13 @@ else
     public const string StateKey = "pounce-discord-state";
 
     private AlertDestinationList? _list;
-    private bool _failed, _busy, _focusConnect, _focusDisconnect;
+    private bool _failed, _busy, _focusConnect;
+    private Guid? _focusCard;
     private string? _problem;
-    private MudButton? _connect, _disconnect;
+    private MudButton? _connect;
+    private readonly Dictionary<Guid, DiscordChannelCard?> _cards = [];
+
+    private List<AlertDestination> Channels => [.. _list!.Destinations.Where(d => d.Type == "Discord")];
 
     /// <summary>Set by the page Discord comes back to.</summary>
     [SupplyParameterFromQuery]
@@ -91,10 +102,10 @@ else
             _focusConnect = false;
             await _connect.FocusAsync();
         }
-        if (_focusDisconnect && _disconnect is not null)
+        if (_focusCard is { } id && _cards.GetValueOrDefault(id) is { } card)
         {
-            _focusDisconnect = false;
-            await _disconnect.FocusAsync();
+            _focusCard = null;
+            await card.FocusAsync();
         }
     }
 
@@ -112,21 +123,22 @@ else
         Navigation.NavigateTo($"{_list!.Discord.ConnectAddress}&state={state}", forceLoad: true);
     }
 
-    private async Task DisconnectAsync(Guid id)
+    private async Task DisconnectAsync(AlertDestination channel)
     {
         if (_busy) return;
+        var (id, name) = (channel.Id!.Value, channel.Name);
         _busy = true;
         var done = await Destinations.DisconnectAsync(id);
         _busy = false;
         if (done is null)
         {
-            _problem = "Pounce couldn’t disconnect Discord. Check your connection, then try again.";
+            _problem = $"Pounce couldn’t disconnect {name}. Check your connection, then try again.";
             return;
         }
         (_problem, Discord) = (null, null);
         await LoadAsync();
         _focusConnect = true;
-        UndoToast.Show(Toasts, this, "Discord disconnected", () => UndoAsync(id));
+        UndoToast.Show(Toasts, this, $"{name} disconnected", () => UndoAsync(id));
     }
 
     private async Task UndoAsync(Guid id)
@@ -142,7 +154,7 @@ else
             return;
         }
         await LoadAsync();
-        _focusDisconnect = true;
+        _focusCard = id;
         StateHasChanged();
     }
 }

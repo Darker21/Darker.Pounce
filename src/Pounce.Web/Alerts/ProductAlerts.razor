@@ -1,0 +1,113 @@
+@* Where one product's alerts go: the person's usual places, or its own. *@
+@inject IAlertDestinations Destinations
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mt-6">
+    <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Where alerts go</MudText>
+    @if (_failed)
+    {
+        <div role="alert"><MudAlert Severity="Severity.Error" Class="mb-4">Pounce couldn’t load this. Check your connection, then try again.</MudAlert></div>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="LoadAsync">Load alert places again</MudButton>
+    }
+    else if (_places is null)
+    {
+        <p class="pounce-hidden" role="status">Loading where alerts go</p>
+        <MudSkeleton Height="120px" />
+    }
+    else
+    {
+        <MudSwitch T="bool" Value="_usual" ValueChanged="UseUsual" Label="Use my usual places" Color="Color.Primary" />
+        @if (_usual)
+        {
+            <MudText>@Usually</MudText>
+        }
+        else
+        {
+            <fieldset class="pounce-places">
+                <legend>Send this product’s alerts to</legend>
+                @foreach (var place in _places)
+                {
+                    var id = place.Id!.Value;
+                    <MudCheckBox T="bool" Value="_chosen.Contains(id)" ValueChanged="on => Choose(id, on)" Color="Color.Primary" Class="d-block pounce-break">@place.Name</MudCheckBox>
+                }
+            </fieldset>
+            @if (_chosen.Count == 0)
+            {
+                <MudText>With nothing chosen, alerts for this product only appear under the bell.</MudText>
+            }
+        }
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" Class="mt-4" OnClick="SaveAsync">Save places</MudButton>
+        <div role="status">
+            @if (_result is { } result)
+            {
+                <MudText Class="mt-2" Color="result.Worked ? Color.Success : Color.Error">@result.Text</MudText>
+            }
+        </div>
+        <MudLink Href="alerts" Class="pounce-target mt-2" Underline="Underline.Always">Change your usual places</MudLink>
+    }
+</MudPaper>
+
+@code {
+    private List<AlertDestination>? _places;
+    private readonly HashSet<Guid> _chosen = [];
+    private Guid _loaded;
+    private bool _usual, _failed, _busy;
+    private (bool Worked, string Text)? _result;
+
+    [Parameter, EditorRequired]
+    public Guid WatchId { get; set; }
+
+    private string Usually => _places!.Where(place => place.IsDefault).Select(place => place.Name).ToList() switch
+    {
+        [] => "None are switched on, so alerts only appear under the bell.",
+        var names => $"Alerts go to {string.Join(", ", names)}.",
+    };
+
+    // Not on every change to the page, because that would lose choices they haven't saved.
+    protected override Task OnParametersSetAsync() => _loaded == WatchId ? Task.CompletedTask : LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var id = _loaded = WatchId;
+        (_places, _failed, _result) = (null, false, null);
+        var (list, choice) = (Destinations.ListAsync(), Destinations.ChoiceAsync(id));
+        var (places, chosen) = (await list, await choice);
+        // They've gone to another product since.
+        if (id != WatchId) return;
+        if (places is null || chosen is null)
+        {
+            _failed = true;
+            return;
+        }
+        _places = [.. places.Destinations.Where(place => place.Id is not null)];
+        _usual = chosen.DestinationIds is null;
+        _chosen.Clear();
+        _chosen.UnionWith(chosen.DestinationIds ?? []);
+    }
+
+    private void UseUsual(bool usual)
+    {
+        (_usual, _result) = (usual, null);
+        // Start from what happens now, so they only change what's different.
+        if (!usual && _chosen.Count == 0) _chosen.UnionWith(_places!.Where(place => place.IsDefault).Select(place => place.Id!.Value));
+    }
+
+    private void Choose(Guid id, bool on)
+    {
+        _result = null;
+        if (on) _chosen.Add(id);
+        else _chosen.Remove(id);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy) return;
+        (_busy, _result) = (true, null);
+        _result = await Destinations.ChooseAsync(WatchId, _usual ? null : [.. _chosen]) switch
+        {
+            ChangeResult.Saved => (true, "Places saved"),
+            ChangeResult.Refused => (false, "One of these places isn’t connected any more. Reload the page, then choose again."),
+            _ => (false, "Pounce couldn’t save that. Check your connection, then try again."),
+        };
+        _busy = false;
+    }
+}

@@ -100,6 +100,7 @@ public abstract class WebTest : BunitContext
     protected FakeAccounts Accounts { get; } = new();
     protected FakeWatches Watches { get; } = new();
     protected FakeAlerts Alerts { get; } = new();
+    protected FakeDestinations Destinations { get; } = new();
 
     protected BunitNavigationManager Navigation => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
 
@@ -110,6 +111,7 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton<IAccountService>(Accounts);
         Services.AddSingleton<IProductWatches>(Watches);
         Services.AddSingleton<IAlertService>(Alerts);
+        Services.AddSingleton<IAlertDestinations>(Destinations);
     }
 
     /// <summary>What the browser tab would say.</summary>

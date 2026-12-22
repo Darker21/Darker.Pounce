@@ -20,6 +20,7 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<WatchRequest> WatchRequests => Set<WatchRequest>();
     public DbSet<NotificationDestination> NotificationDestinations => Set<NotificationDestination>();
+    public DbSet<WatchDestination> WatchDestinations => Set<WatchDestination>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -62,8 +63,9 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
             listing.HasOne<Listing>().WithMany().HasForeignKey(l => l.ListingId).OnDelete(DeleteBehavior.Restrict);
             listing.HasOne<ProductWatch>().WithMany().HasForeignKey(l => l.WatchId).OnDelete(DeleteBehavior.Restrict);
         });
-        // These two aren't linked to the watch, because the app from before them must still be able to delete one.
+        // These three aren't linked to the watch, because the app from before them must still be able to delete one.
         modelBuilder.Entity<WatchPause>().HasKey(pause => new { pause.WatchId, pause.PausedAt });
+        modelBuilder.Entity<WatchDestination>().HasKey(choice => new { choice.WatchId, choice.DestinationId });
         modelBuilder.Entity<Alert>(alert =>
         {
             alert.HasIndex(a => new { a.OwnerId, a.CreatedAt });
