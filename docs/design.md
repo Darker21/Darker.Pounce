@@ -613,7 +613,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Add destinations, defaults, per-watch choices and “Send test”
 - [x] Recheck sudden drops, and alert the Owner about failing listings
 
-**Done when** a real price drop reaches both email and Discord once.
+**Done when** a real price drop reaches both email and Discord once. The Owner accepted a test instead on 22 December 2026: a new product with a target above its real price sent one alert to each.
 
 ### 6. Budgets and undo
 
