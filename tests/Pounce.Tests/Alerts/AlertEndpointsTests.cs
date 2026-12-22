@@ -165,6 +165,80 @@ public abstract class AlertEndpointsTests(ApiFactory factory, TestDatabase datab
     }
 
     [Fact]
+    public async Task Owner_can_tell_the_people_affected_once_without_learning_who_they_are()
+    {
+        var kettle = await WatchAsync("Kettle", "person-2");
+        var lamp = await WatchAsync("Lamp", "person-3");
+        var alert = await FailingAsync(working: true, kettle, lamp);
+        Assert.Equal(Forwarding.Ready, await ForwardingAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, await ForwardAsync(alert.Id));
+        Assert.Equal(HttpStatusCode.NoContent, await ForwardAsync(alert.Id));
+
+        foreach (var (person, product) in new[] { ("person-2", "Kettle"), ("person-3", "Lamp") })
+        {
+            var told = Assert.Single((await ListAsync(person)).Latest);
+            Assert.Equal((AlertType.ProductFailing, product, "Amazon", false), (told.Type, told.Product, told.Shop, told.Read));
+        }
+        var owner = await ListAsync(group: "Owner");
+        var shown = Assert.Single(owner.Latest);
+        Assert.Equal((0, Forwarding.Done, null, null), (owner.Unread, shown.Forwarding, shown.Product, shown.WatchId));
+
+        // A later alert about the same failure finds nobody left to tell.
+        var later = new Alert { OwnerId = null, Type = AlertType.ChecksFailing, Source = "test", CreatedAt = DateTimeOffset.UtcNow.AddDays(1) };
+        await SaveAsync(later);
+        Assert.Equal(Forwarding.NobodyToTell, await ForwardingAsync());
+        Assert.Equal(HttpStatusCode.Conflict, await ForwardAsync(later.Id));
+        Assert.Single((await ListAsync("person-2")).Latest);
+    }
+
+    [Fact]
+    public async Task Nobody_is_told_while_the_source_itself_looks_broken()
+    {
+        var alert = await FailingAsync(working: false, await WatchAsync("Kettle", "person-2"));
+
+        Assert.Equal(Forwarding.SourceFailing, await ForwardingAsync());
+        Assert.Equal(HttpStatusCode.Conflict, await ForwardAsync(alert.Id));
+        Assert.Empty((await ListAsync("person-2")).Latest);
+    }
+
+    [Fact]
+    public async Task Only_an_owner_can_pass_on_and_only_an_alert_about_failing_checks()
+    {
+        var kettle = await WatchAsync("Kettle", "person-2");
+        var alert = await FailingAsync(working: true, kettle);
+        var broken = new Alert { OwnerId = null, Type = AlertType.SourceBroken, Source = "test", CreatedAt = Start };
+        await SaveAsync(broken);
+
+        foreach (var group in new[] { "Member", "Admin" }) Assert.Equal(HttpStatusCode.NotFound, await ForwardAsync(alert.Id, group));
+        Assert.Equal(HttpStatusCode.Forbidden, await ForwardAsync(alert.Id, "nobody"));
+        Assert.Equal(HttpStatusCode.NotFound, await ForwardAsync(broken.Id));
+        Assert.Empty((await ListAsync("person-2")).Latest);
+    }
+
+    /// <summary>One listing that has failed for five days for each watch, and the alert Owners got about it.</summary>
+    private async Task<Alert> FailingAsync(bool working, params ProductWatch[] watches)
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var connected = await database.ConnectAsync(Stop))
+            await connected.ProductWatches.ExecuteUpdateAsync(set => set.SetProperty(w => w.CreatedAt, now.AddDays(-10)), Stop);
+        foreach (var watch in watches)
+        {
+            var listing = new Listing { ShopId = _shop.Id, Source = "test", ExternalId = $"{Guid.NewGuid()}", FailingSince = now.AddDays(-5) };
+            await SaveAsync(listing, new WatchListing { OwnerId = watch.OwnerId, WatchId = watch.Id, ListingId = listing.Id, PackSize = 1 });
+        }
+        await SaveAsync(new Listing { ShopId = _shop.Id, Source = "test", ExternalId = "other", LastCheckedAt = now.AddDays(working ? -1 : -4) });
+        var alert = new Alert { OwnerId = null, Type = AlertType.ChecksFailing, Source = "test", CreatedAt = now };
+        await SaveAsync(alert);
+        return alert;
+    }
+
+    private async Task<Forwarding?> ForwardingAsync() => (await ListAsync(group: "Owner")).Latest[0].Forwarding;
+
+    private async Task<HttpStatusCode> ForwardAsync(Guid id, string group = "Owner") =>
+        (await Client(group: group).PostAsync($"/api/alerts/{id}/forward", null, Stop)).StatusCode;
+
+    [Fact]
     public async Task Person_without_a_role_is_refused()
     {
         var alert = await AlertAsync(await WatchAsync("Kettle"), 0);

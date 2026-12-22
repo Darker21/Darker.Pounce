@@ -118,6 +118,11 @@ public sealed class AlertSender(
                 _ => $"{otherShops} other shops are still checked daily.",
             },
             link),
+        AlertType.ProductFailing => new(
+            $"Pounce can’t get a price for {product} at {shop}",
+            $"Pounce hasn’t been able to get a price for {product} at {shop} for a few days. It may no longer be sold new, or it may be the wrong product. "
+                + "If it’s wrong, stop watching it and add the right one.",
+            link),
         _ => throw new ArgumentOutOfRangeException(nameof(alert), alert.Type, "Only a person's own alerts are sent."),
     };
 

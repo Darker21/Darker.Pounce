@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Pounce.Core.Alerts;
 using Pounce.Core.Data;
 using Pounce.Core.Users;
 
@@ -12,9 +13,14 @@ public sealed record AlertList(int Unread, IReadOnlyList<AlertSummary> Latest);
 /// <param name="Product">Null for an Owner's alert.</param>
 /// <param name="Price">In pounds, for one item. Only price alerts have one.</param>
 /// <param name="OtherShops">For a listing that's gone: how many of the product's other shops are still checked daily.</param>
+/// <param name="Forwarding">For failing checks: whether an Owner can tell the people affected, as things stand now.</param>
 public sealed record AlertSummary(
     Guid Id, [property: JsonConverter(typeof(JsonStringEnumConverter<AlertType>))] AlertType Type, Guid? WatchId, string? Product, string Shop,
-    decimal? Price, bool IncludesDelivery, int OtherShops, DateTimeOffset CreatedAt, bool Read);
+    decimal? Price, bool IncludesDelivery, int OtherShops, DateTimeOffset CreatedAt, bool Read,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<Forwarding>))] Forwarding? Forwarding = null);
+
+/// <summary>SourceFailing means no other check there has worked lately. NobodyToTell means they've been told or it's working again.</summary>
+public enum Forwarding { Ready, SourceFailing, NobodyToTell, Done }
 
 /// <param name="UpTo">When the newest alert they can see was made, so one that arrived since stays unread.</param>
 public sealed record ReadAllAlertsRequest(DateTimeOffset UpTo);
@@ -28,6 +34,7 @@ public static class AlertEndpoints
         app.MapGet("/api/alerts", ListAsync);
         app.MapPost("/api/alerts/{id:guid}/read", ReadAsync);
         app.MapPost("/api/alerts/read-all", ReadAllAsync);
+        app.MapPost("/api/alerts/{id:guid}/forward", ForwardAsync);
     }
 
     private static async Task<AlertList> ListAsync(ICurrentUser user, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
@@ -56,9 +63,62 @@ public static class AlertEndpoints
                     ? database.WatchListings.Count(link => link.OwnerId == a.alert.OwnerId && link.WatchId == a.alert.WatchId && link.ListingId != a.alert.ListingId
                         && database.Listings.Any(l => l.Id == link.ListingId && l.Shop.Enabled && (l.NotFoundSince == null || l.NotFoundSince > lostBefore)))
                     : 0,
-                a.alert.CreatedAt, a.alert.ReadAt != null))
+                a.alert.CreatedAt, a.alert.ReadAt != null, null))
             .ToListAsync(cancellationToken);
+
+        for (var i = 0; i < latest.Count; i++)
+        {
+            if (latest[i].Type != AlertType.ChecksFailing) continue;
+            var id = latest[i].Id;
+            var alert = await database.Alerts.AsNoTracking().SingleAsync(a => a.Id == id, cancellationToken);
+            latest[i] = latest[i] with { Forwarding = (await ForwardingAsync(database, alert, clock.GetUtcNow(), cancellationToken)).State };
+        }
         return new AlertList(unread, latest);
+    }
+
+    private static async Task<(Forwarding State, List<ChecksFailingRule.Affected> People)> ForwardingAsync(
+        PounceContext database, Alert alert, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (alert.ForwardedAt is not null) return (Forwarding.Done, []);
+        var people = (await ChecksFailingRule.AffectedAsync(database, alert.Source!, now, cancellationToken)).Where(a => !a.Told).ToList();
+        if (people.Count == 0) return (Forwarding.NobodyToTell, []);
+        return await ChecksFailingRule.IsSourceWorkingAsync(database, alert.Source!, now, cancellationToken)
+            ? (Forwarding.Ready, people)
+            : (Forwarding.SourceFailing, []);
+    }
+
+    /// <summary>Tells the people affected. The Owner is never told who or how many they are, or which products.</summary>
+    private static async Task<IResult> ForwardAsync(
+        Guid id, ICurrentUser user, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await using var database = await databases.ConnectAsync(cancellationToken);
+        // DSQL refuses writes that clash, sometimes only at the end, so the whole transaction is tried again.
+        return await database.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            database.ChangeTracker.Clear();
+            await using var transaction = await database.Database.BeginTransactionAsync(token);
+            var alerts = Mine(database, user).Where(a => a.Id == id && a.OwnerId == null && a.Type == AlertType.ChecksFailing);
+            if (await alerts.AsNoTracking().SingleOrDefaultAsync(token) is not { } alert) return Results.NotFound();
+            var now = clock.GetUtcNow();
+            var (state, people) = await ForwardingAsync(database, alert, now, token);
+            if (state == Forwarding.Done) return Results.NoContent();
+            if (state != Forwarding.Ready) return Results.Conflict();
+
+            // Another Owner may be doing the same, and people should only be told once.
+            if (await alerts.Where(a => a.ForwardedAt == null).ExecuteUpdateAsync(
+                set => set.SetProperty(a => a.ForwardedAt, now).SetProperty(a => a.ReadAt, a => a.ReadAt ?? now), token) == 0) return Results.NoContent();
+            database.AddRange(people.Select(person => new Alert
+            {
+                OwnerId = person.OwnerId,
+                Type = AlertType.ProductFailing,
+                WatchId = person.WatchId,
+                ListingId = person.ListingId,
+                CreatedAt = now,
+            }));
+            await database.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return Results.NoContent();
+        }, cancellationToken);
     }
 
     private static async Task<IResult> ReadAsync(

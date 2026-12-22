@@ -82,6 +82,15 @@ public sealed class FakeAlerts : IAlertService
 
     public Task<bool> ReadAllAsync(DateTimeOffset upTo) => MarkAsync($"read up to {upTo:d MMMM}", alert => alert.CreatedAt <= upTo);
 
+    public bool? CanForward { get; set; } = true;
+
+    public Task<bool?> ForwardAsync(Guid id)
+    {
+        Calls.Add($"forward {id}");
+        if (CanForward is true) Answer = new(0, [.. Answer!.Latest.Select(alert => alert.Id == id ? alert with { Read = true, Forwarding = Forwarding.Done } : alert)]);
+        return Task.FromResult(CanForward);
+    }
+
     private async Task<bool> MarkAsync(string call, Func<AlertSummary, bool> chosen)
     {
         // Slow enough that anything not waiting for it would show the old count.
