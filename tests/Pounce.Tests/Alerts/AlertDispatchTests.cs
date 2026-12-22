@@ -55,6 +55,63 @@ public abstract class AlertDispatchTests(TestDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Product_with_its_own_choices_uses_them_instead_of_the_defaults()
+    {
+        var owner = new User { LoginId = $"{Guid.NewGuid()}" };
+        var (_, chosen) = await WatchAsync(owner, w => w.OwnDestinations = true);
+        var (_, bellOnly) = await WatchAsync(owner, w => w.OwnDestinations = true);
+        var (_, lost) = await WatchAsync(owner, w => w.OwnDestinations = true);
+        var email = await DestinationAsync(owner, ChannelType.Email);
+        var deals = await DestinationAsync(owner, ChannelType.Discord, d => d.IsDefault = false);
+        var gone = await DestinationAsync(owner, ChannelType.Discord, d => d.Enabled = false);
+        await SaveAsync(Choice(chosen, deals), Choice(chosen, gone), Choice(lost, gone));
+        var toDeals = await AlertAsync(owner, chosen);
+        await AlertAsync(owner, bellOnly);
+        var toDefaults = await AlertAsync(owner, lost);
+
+        await RunAsync();
+
+        Assert.Equal(
+            new[] { (toDeals.Id, deals.Id), (toDefaults.Id, email.Id) }.Order(),
+            (await DeliveriesAsync()).Select(d => (d.AlertId, d.DestinationId)).Order());
+
+        static WatchDestination Choice(ProductWatch watch, NotificationDestination destination) =>
+            new() { OwnerId = watch.OwnerId, WatchId = watch.Id, DestinationId = destination.Id };
+    }
+
+    [Fact]
+    public async Task Turning_a_destination_on_later_does_not_send_old_alerts()
+    {
+        var (owner, watch) = await WatchAsync();
+        var email = await DestinationAsync(owner, ChannelType.Email, d => d.IsDefault = false);
+        await AlertAsync(owner, watch);
+        await RunAsync();
+        await using (var connected = await database.ConnectAsync(Stop))
+            await connected.NotificationDestinations.Where(d => d.Id == email.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.IsDefault, true), Stop);
+
+        await RunAsync();
+        Assert.Empty(await DeliveriesAsync());
+
+        var next = await AlertAsync(owner, watch);
+        await RunAsync();
+        Assert.Equal(next.Id, Assert.Single(await DeliveriesAsync()).AlertId);
+    }
+
+    [Fact]
+    public async Task Alert_sent_before_it_was_marked_as_routed_is_not_sent_again()
+    {
+        var (owner, watch) = await WatchAsync();
+        var email = await DestinationAsync(owner, ChannelType.Email);
+        var alert = await AlertAsync(owner, watch);
+        await SaveAsync(new NotificationDelivery { OwnerId = owner.Id, AlertId = alert.Id, DestinationId = email.Id, Status = DeliveryStatus.Sent });
+
+        await RunAsync();
+
+        Assert.Single(await DeliveriesAsync());
+        Assert.Empty(_publisher.Published);
+    }
+
+    [Fact]
     public async Task Failed_publish_is_tried_again_next_run()
     {
         var (owner, watch) = await WatchAsync();
@@ -134,7 +191,7 @@ public abstract class AlertDispatchTests(TestDatabase database) : IAsyncLifetime
         Assert.Equal(expected, services.Any(s => s.ServiceType == typeof(IAlertDispatch)));
     }
 
-    private Task RunAsync() => new AlertDispatch(_publisher, database, NullLogger<AlertDispatch>.Instance).RunAsync(Stop);
+    private Task RunAsync() => new AlertDispatch(_publisher, database, TimeProvider.System, NullLogger<AlertDispatch>.Instance).RunAsync(Stop);
 
     private Task<(User Owner, ProductWatch Watch)> WatchAsync() => WatchAsync(new User { LoginId = $"{Guid.NewGuid()}" }, _ => { });
 

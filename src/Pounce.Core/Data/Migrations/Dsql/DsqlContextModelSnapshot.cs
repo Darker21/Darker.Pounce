@@ -55,6 +55,10 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("read_at");
 
+                    b.Property<DateTimeOffset?>("RoutedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("routed_at");
+
                     b.Property<string>("Source")
                         .HasColumnType("text")
                         .HasColumnName("source");
@@ -330,6 +334,10 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<bool?>("OwnDestinations")
+                        .HasColumnType("boolean")
+                        .HasColumnName("own_destinations");
+
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
@@ -428,6 +436,26 @@ namespace Pounce.Core.Data.Migrations.Dsql
                         .HasDatabaseName("ix_user_login_id");
 
                     b.ToTable("user", "pounce");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.WatchDestination", b =>
+                {
+                    b.Property<Guid>("WatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("watch_id");
+
+                    b.Property<Guid>("DestinationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("destination_id");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.HasKey("WatchId", "DestinationId")
+                        .HasName("pk_watch_destination");
+
+                    b.ToTable("watch_destination", "pounce");
                 });
 
             modelBuilder.Entity("Pounce.Core.Data.WatchListing", b =>

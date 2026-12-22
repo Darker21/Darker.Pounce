@@ -1,0 +1,39 @@
+@* Whether a destination is used for every product that hasn't chosen its own. Saves as soon as it's changed. *@
+@inject IAlertDestinations Destinations
+
+<MudSwitch T="bool" Value="_on" ValueChanged="SaveAsync" Label="@($"Use {Name} for all products")" Color="Color.Primary" />
+<div role="alert">
+    @if (_failed)
+    {
+        <MudText Color="Color.Error">Pounce couldn’t save that. Check your connection, then try again.</MudText>
+    }
+</div>
+
+@code {
+    private bool _on, _failed, _busy;
+
+    [Parameter, EditorRequired]
+    public AlertDestination Destination { get; set; } = null!;
+
+    /// <summary>How the destination reads in a sentence, such as "email" or the channel's name.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (!_busy) _on = Destination.IsDefault;
+    }
+
+    private async Task SaveAsync(bool on)
+    {
+        if (_busy) return;
+        (_busy, _on, _failed) = (true, on, false);
+        var saved = await Destinations.ChangeAsync(Destination.Id!.Value, isDefault: on) == ChangeResult.Saved;
+        (_busy, _failed) = (false, !saved);
+        if (saved) await Changed.InvokeAsync();
+        else _on = !on;
+    }
+}

@@ -15,7 +15,7 @@ public class AlertDestinationsClientTests
             Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery} {(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken))}".TrimEnd());
             return new HttpResponseMessage(answer)
             {
-                Content = JsonContent.Create(new AlertDestinationList(true, null, new(true, "https://discord.com/x", null))),
+                Content = JsonContent.Create(new AlertDestinationList([new(null, "Email", "Email", true)], new(true, "https://discord.com/x"))),
             };
         }
     }
@@ -31,7 +31,9 @@ public class AlertDestinationsClientTests
     {
         var (client, api) = Make(HttpStatusCode.OK);
 
-        Assert.Equal(new AlertDestinationList(true, null, new(true, "https://discord.com/x", null)), await client.ListAsync());
+        var list = await client.ListAsync();
+        Assert.Equal([new AlertDestination(null, "Email", "Email", true)], list!.Destinations);
+        Assert.Equal(new DiscordConnection(true, "https://discord.com/x"), list.Discord);
         Assert.Equal(["GET /api/alert-destinations"], api.Requests);
     }
 
@@ -76,5 +78,37 @@ public class AlertDestinationsClientTests
         Assert.Equal(disconnected, await client.DisconnectAsync(id));
         Assert.Equal(undone, await client.UndoDisconnectAsync(id));
         Assert.Equal([$"DELETE /api/alert-destinations/{id}", $"POST /api/alert-destinations/{id}/undo-disconnect"], api.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, ChangeResult.Saved)]
+    [InlineData(HttpStatusCode.BadRequest, ChangeResult.Refused)]
+    [InlineData(HttpStatusCode.NotFound, ChangeResult.Refused)]
+    [InlineData(HttpStatusCode.InternalServerError, ChangeResult.NoAnswer)]
+    public async Task Changes_and_choices_say_whether_they_were_saved(HttpStatusCode answer, ChangeResult expected)
+    {
+        var (client, api) = Make(answer);
+        var id = Guid.NewGuid();
+
+        Assert.Equal(expected, await client.ChangeAsync(id, isDefault: false));
+        Assert.Equal(expected, await client.ChooseAsync(id, []));
+        Assert.Equal(expected, await client.ChooseAsync(id, null));
+        Assert.Equal(
+            [
+                $"PUT /api/alert-destinations/{id} {{\"name\":null,\"isDefault\":false}}",
+                $"PUT /api/product-watches/{id}/alert-destinations {{\"destinationIds\":[]}}",
+                $"PUT /api/product-watches/{id}/alert-destinations {{\"destinationIds\":null}}",
+            ],
+            api.Requests);
+    }
+
+    [Fact]
+    public async Task Products_choice_comes_from_the_api()
+    {
+        var (client, api) = Make(HttpStatusCode.OK);
+        var id = Guid.NewGuid();
+
+        Assert.Null((await client.ChoiceAsync(id))!.DestinationIds);
+        Assert.Equal([$"GET /api/product-watches/{id}/alert-destinations"], api.Requests);
     }
 }

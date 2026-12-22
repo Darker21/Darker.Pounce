@@ -28,6 +28,11 @@ public sealed class Alert
 
     public required DateTimeOffset CreatedAt { get; init; }
 
+    /// <summary>
+    /// When it was decided where to send this. It's only decided once, so changing destinations later never sends old news.
+    /// </summary>
+    public DateTimeOffset? RoutedAt { get; set; }
+
     /// <summary>Null means it's unread.</summary>
     public DateTimeOffset? ReadAt { get; set; }
 }

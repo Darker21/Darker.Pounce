@@ -47,5 +47,6 @@ app.MapStopProductWatch();
 app.MapRenewProductWatch();
 app.MapAlerts();
 app.MapAlertDestinations();
+app.MapWatchDestinations();
 
 app.Run();

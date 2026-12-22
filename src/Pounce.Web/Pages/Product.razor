@@ -1,5 +1,6 @@
 @page "/products/{Id:guid}"
 @using MudBlazor.Charts
+@using Pounce.Web.Alerts
 @inject IProductWatches Watches
 @inject ISnackbar Toasts
 @inject NavigationManager Navigation
@@ -130,6 +131,7 @@ else
                     }
                 </ul>
             </MudPaper>
+            <ProductAlerts WatchId="Id" />
         </MudItem>
     </MudGrid>
 }

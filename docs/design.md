@@ -203,7 +203,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `Shop` | Name, source, ID within that source, enabled |  |
 | `ShopGroup` | Name, `OwnerId` (blank means shared), archived | `OwnerId` is there only to allow private groups later |
 | `ShopGroupMember` | Group, shop, checks per day | Blank checks means use the source’s default |
-| `ProductWatch` | `OwnerId`, name, target price, created at, expires at, stopped at | Checks per day is added with shop groups (blank means use their defaults) |
+| `ProductWatch` | `OwnerId`, name, target price, created at, expires at, stopped at, whether it has its own destinations | Checks per day is added with shop groups (blank means use their defaults) |
 | `WatchShopGroup` | Watch, group |  |
 | `WatchShop` | Watch, shop, mode (include or exclude) | Unique on watch and shop |
 | `Listing` | Source, shop, external ID, barcode or part number, next check, last checked, last found, not found since | Unique on source, shop and external ID |
@@ -216,8 +216,8 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `BudgetChange` | Who, when, old value, new value | Includes undos |
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
-| `WatchDestination` | Watch, destination | No rows means use the user’s defaults |
-| `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
+| `WatchDestination` | `OwnerId`, watch, destination | Only used when `ProductWatch.OwnDestinations` is true. Then no rows means only the bell |
+| `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, when it was routed to destinations, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
 | `UndoAction` | User, action, previous state, expires at, used at |  |
 
@@ -384,7 +384,7 @@ The Owner gets an alert at 80% and at 100%. Other users see only that paid check
 
 ## Alerts
 
-Users save destinations once on their profile, mark some as defaults, and can choose different ones for any watch.
+Users save destinations once on the “Where alerts go” page, switch some on for all products, and can choose different ones on any product’s page, including only the bell. They can connect several Discord channels, each with its own name. Only the first starts switched on.
 
 1. A price rule is met, and an `Alert` is saved. It won’t fire again until the price rises and drops back, or falls further.
    - It looks at the whole product. If one shop is already below the target, another joining it isn’t news unless it’s cheaper.
@@ -392,7 +392,7 @@ Users save destinations once on their profile, mark some as defaults, and can ch
    - A price that’s sold out never causes an alert.
    - The alert is saved together with the price, so neither can exist without the other.
    - Renewing an expired watch starts the rule again.
-2. The app picks the watch’s own destinations, or the user’s defaults if none are set.
+2. The app picks the watch’s own destinations, or the user’s defaults if it hasn’t chosen any. If every one it chose has been disconnected, it uses the defaults, so alerts don’t quietly stop. Each alert is only routed once, so changing destinations later never sends old alerts.
 3. After each round of checks, it saves a delivery for each destination, then publishes one SNS message per delivery, tagged with the channel type and carrying only the delivery ID and the trace. A destination only gets alerts from after it was added, and an alert whose product was stopped first isn't sent. Owners' system alerts stay in the tray.
 4. SNS filters on the tag and starts that channel’s Lambda, which looks up the destination and sends the message.
 
@@ -490,11 +490,14 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `POST /product-watches/{id}/check` | Member | Check now, subject to cooldown and limits |
 | `DELETE /product-watches/{id}` | Member | Stop a watch, including “I bought it” |
 | `POST /product-watches/{id}/undo-stop` | Member | Put back a watch stopped in the last 60 seconds |
-| `GET /alert-destinations` | Member | Whether email is on, and whether Discord can be or is connected |
-| `POST /alert-destinations/discord` | Member | Connect Discord with the code Discord gave the browser, replacing any channel connected before |
-| `DELETE /alert-destinations/{id}` | Member | Disconnect Discord |
+| `GET /alert-destinations` | Member | Email and each Discord channel, which are defaults, and whether Discord can be connected |
+| `POST /alert-destinations/discord` | Member | Connect a Discord channel with the code Discord gave the browser, beside any connected before |
+| `PUT /alert-destinations/{id}` | Member | Rename a Discord channel, or change whether a destination is a default |
+| `DELETE /alert-destinations/{id}` | Member | Disconnect a Discord channel |
 | `POST /alert-destinations/{id}/undo-disconnect` | Member | Reconnect a channel disconnected in the last 60 seconds |
 | `POST /alert-destinations/{id}/test` | Member | Send a test through the channel's own Lambda, at most once a minute for each destination |
+| `GET /product-watches/{id}/alert-destinations` | Member | Where one product’s alerts go. Null means the defaults, and empty means only the bell |
+| `PUT /product-watches/{id}/alert-destinations` | Member | Choose where one product’s alerts go |
 | `GET /alerts` | Member | The user's latest alerts and unread count |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | Member | Mark one or all of the user's alerts as read |
 | `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
@@ -538,7 +541,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 ### Still to decide
 
-- [ ] Do `WatchShop`, `WatchShopGroup` and `WatchDestination` get their own `OwnerId`, or filter through the watch? Suggested: their own, as `NotificationDelivery` has.
+- [ ] Do `WatchShop` and `WatchShopGroup` get their own `OwnerId`, or filter through the watch? Suggested: their own, as `WatchDestination` and `NotificationDelivery` have.
 
 ## Work plan
 
@@ -597,7 +600,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Publish to SNS, with retry for unsent alerts
 - [x] Add the email channel through SES
 - [x] Add “Connect Discord” and its channel
-- [ ] Add destinations, defaults and per-watch choices (“Send test” is done)
+- [x] Add destinations, defaults, per-watch choices and “Send test”
 - [ ] Recheck sudden drops, and alert the Owner about failing listings
 
 **Done when** a real price drop reaches both email and Discord once.

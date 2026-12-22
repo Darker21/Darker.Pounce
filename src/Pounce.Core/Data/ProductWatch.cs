@@ -19,6 +19,12 @@ public sealed class ProductWatch
 
     /// <summary>Null means it's still being watched. A stopped watch is hidden rather than deleted, so stopping can be undone.</summary>
     public DateTimeOffset? StoppedAt { get; set; }
+
+    /// <summary>
+    /// True means its alerts go to its <see cref="WatchDestination"/> rows, and with no rows they stay under the bell.
+    /// Otherwise they go to the person's defaults. Null is from before this existed.
+    /// </summary>
+    public bool? OwnDestinations { get; set; }
 }
 
 /// <summary>A listing that belongs to a watch. Its key stops one person from watching the same listing twice.</summary>

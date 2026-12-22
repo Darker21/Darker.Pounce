@@ -79,7 +79,7 @@ public interface IAlertDispatch
 /// Saves a delivery for each new alert and each of its owner's default destinations, then publishes every delivery that
 /// isn't published yet. One that fails waits for the next run.
 /// </summary>
-public sealed class AlertDispatch(IAlertPublisher publisher, IPounceDatabase databases, ILogger<AlertDispatch> logger) : IAlertDispatch
+public sealed class AlertDispatch(IAlertPublisher publisher, IPounceDatabase databases, TimeProvider clock, ILogger<AlertDispatch> logger) : IAlertDispatch
 {
     /// <summary>The most one run adds or publishes. The rest wait for the next run.</summary>
     public const int MostPerRun = 100;
@@ -130,18 +130,39 @@ public sealed class AlertDispatch(IAlertPublisher publisher, IPounceDatabase dat
     private async Task AddDeliveriesAsync(PounceContext database, CancellationToken cancellationToken)
     {
         // An Owner's alerts have no owner here, so they stay in the tray.
-        var missing = await (
-            from alert in database.Alerts
-            from destination in database.NotificationDestinations
-                .Where(d => d.OwnerId == alert.OwnerId && d.Enabled && d.IsDefault && d.CreatedAt <= alert.CreatedAt)
-            where !database.NotificationDeliveries.Any(d => d.AlertId == alert.Id && d.DestinationId == destination.Id)
+        var alerts = await database.Alerts
+            .Where(alert => alert.OwnerId != null && alert.RoutedAt == null
                 // Stopping a product before its alert goes out stops the alert too.
-                && (alert.WatchId == null || database.ProductWatches.Any(w => w.Id == alert.WatchId && w.OwnerId == alert.OwnerId && w.StoppedAt == null))
-            orderby alert.CreatedAt
-            select new NotificationDelivery { OwnerId = destination.OwnerId, AlertId = alert.Id, DestinationId = destination.Id })
-            .Take(MostPerRun).ToListAsync(cancellationToken);
-        if (missing.Count == 0) return;
-        database.AddRange(missing);
+                && (alert.WatchId == null || database.ProductWatches.Any(w => w.Id == alert.WatchId && w.OwnerId == alert.OwnerId && w.StoppedAt == null)))
+            .OrderBy(alert => alert.CreatedAt).Take(MostPerRun).ToListAsync(cancellationToken);
+        if (alerts.Count == 0) return;
+
+        var owners = alerts.Select(alert => alert.OwnerId!.Value).Distinct().ToList();
+        var watches = alerts.Select(alert => alert.WatchId).OfType<Guid>().Distinct().ToList();
+        var ids = alerts.Select(alert => alert.Id).ToList();
+        var destinations = (await database.NotificationDestinations.AsNoTracking()
+            .Where(d => owners.Contains(d.OwnerId) && d.Enabled).ToListAsync(cancellationToken)).ToLookup(d => d.OwnerId);
+        var own = await database.ProductWatches.Where(w => watches.Contains(w.Id) && owners.Contains(w.OwnerId))
+            .ToDictionaryAsync(w => (w.OwnerId, w.Id), w => w.OwnDestinations, cancellationToken);
+        var chosen = (await database.WatchDestinations.AsNoTracking()
+            .Where(c => watches.Contains(c.WatchId) && owners.Contains(c.OwnerId)).ToListAsync(cancellationToken))
+            .ToLookup(c => (c.OwnerId, c.WatchId), c => c.DestinationId);
+        // Alerts from before they were only routed once may have some already.
+        var already = (await database.NotificationDeliveries.Where(d => ids.Contains(d.AlertId))
+            .Select(d => new { d.AlertId, d.DestinationId }).ToListAsync(cancellationToken)).Select(d => (d.AlertId, d.DestinationId)).ToHashSet();
+
+        foreach (var alert in alerts)
+        {
+            var owner = alert.OwnerId!.Value;
+            var mine = destinations[owner].ToList();
+            var choices = alert.WatchId is { } watch
+                ? WatchDestination.Choices(own.GetValueOrDefault((owner, watch)), [.. chosen[(owner, watch)]], [.. mine.Select(d => d.Id)])
+                : null;
+            database.AddRange(mine
+                .Where(d => d.CreatedAt <= alert.CreatedAt && (choices?.Contains(d.Id) ?? d.IsDefault) && !already.Contains((alert.Id, d.Id)))
+                .Select(d => new NotificationDelivery { OwnerId = owner, AlertId = alert.Id, DestinationId = d.Id }));
+            alert.RoutedAt = clock.GetUtcNow();
+        }
         try
         {
             await database.SaveChangesAsync(cancellationToken);

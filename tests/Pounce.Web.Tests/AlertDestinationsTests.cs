@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Pounce.Web.Alerts;
 using Pounce.Web.Pages;
@@ -10,7 +9,32 @@ public sealed class FakeDestinations : IAlertDestinations
 {
     public static readonly Guid EmailId = Guid.NewGuid();
 
-    public AlertDestinationList? Answer { get; set; } = new(true, EmailId, new(true, "https://discord.com/oauth2/authorize?client_id=1", null));
+    public static readonly AlertDestination Email = new(EmailId, "Email", "Email", true);
+
+    public AlertDestinationList? Answer { get; set; } = With(Email);
+    public WatchDestinationChoice? Choice { get; set; } = new((IReadOnlyList<Guid>?)null);
+    public ChangeResult Changing { get; set; } = ChangeResult.Saved;
+
+    public static AlertDestinationList With(params AlertDestination[] destinations) =>
+        new(destinations, new(true, "https://discord.com/oauth2/authorize?client_id=1"));
+
+    public async Task<ChangeResult> ChangeAsync(Guid id, string? name = null, bool? isDefault = null)
+    {
+        Calls.Add($"change {id} {name}{isDefault}");
+        await Task.Yield();
+        if (Changing == ChangeResult.Saved)
+            Answer = Answer! with { Destinations = [.. Answer.Destinations.Select(d => d.Id == id ? d with { Name = name ?? d.Name, IsDefault = isDefault ?? d.IsDefault } : d)] };
+        return Changing;
+    }
+
+    public Task<WatchDestinationChoice?> ChoiceAsync(Guid watchId) => Task.FromResult(Choice);
+
+    public Task<ChangeResult> ChooseAsync(Guid watchId, IReadOnlyList<Guid>? destinationIds)
+    {
+        Calls.Add($"choose {(destinationIds is null ? "usual" : string.Join(",", destinationIds))}");
+        return Task.FromResult(Changing);
+    }
+
     public TestOutcome Testing { get; set; } = TestOutcome.Sent;
 
     public Task<TestOutcome> TestAsync(Guid id)
@@ -22,6 +46,7 @@ public sealed class FakeDestinations : IAlertDestinations
     public bool? CanDisconnect { get; set; } = true;
     public bool? CanUndo { get; set; } = true;
     public List<string> Calls { get; } = [];
+    private AlertDestination? _gone;
 
     public Task<AlertDestinationList?> ListAsync() => Task.FromResult(Answer);
 
@@ -34,14 +59,18 @@ public sealed class FakeDestinations : IAlertDestinations
     public Task<bool?> DisconnectAsync(Guid id)
     {
         Calls.Add($"disconnect {id}");
-        if (CanDisconnect is true) Answer = Answer! with { Discord = Answer.Discord with { Id = null } };
+        if (CanDisconnect is true)
+        {
+            _gone = Answer!.Destinations.Single(d => d.Id == id);
+            Answer = Answer with { Destinations = [.. Answer.Destinations.Where(d => d.Id != id)] };
+        }
         return Task.FromResult(CanDisconnect);
     }
 
     public Task<bool?> UndoDisconnectAsync(Guid id)
     {
         Calls.Add($"undo {id}");
-        if (CanUndo is true) Answer = Answer! with { Discord = Answer.Discord with { Id = id } };
+        if (CanUndo is true) Answer = Answer! with { Destinations = [.. Answer.Destinations, _gone!] };
         return Task.FromResult(CanUndo);
     }
 }
@@ -49,9 +78,8 @@ public sealed class FakeDestinations : IAlertDestinations
 public class AlertDestinationsTests : WebTest
 {
     private static readonly Guid Channel = Guid.NewGuid();
-    private readonly FakeDestinations _destinations = new();
-
-    public AlertDestinationsTests() => Services.AddSingleton<IAlertDestinations>(_destinations);
+    private static readonly AlertDestination Discord = new(Channel, "Discord", "Discord", true);
+    private static readonly AlertDestination Deals = new(Guid.NewGuid(), "Discord", "Deals", false);
 
     private IRenderedComponent<IComponent> Open(string address = "alerts")
     {
@@ -74,7 +102,7 @@ public class AlertDestinationsTests : WebTest
 
         Assert.Equal("Where alerts go - Pounce", TitleOf(page.FindComponent<WhereAlertsGo>()));
         Assert.Equal(["Email", "Discord"], page.FindAll("h2").Select(h => h.TextContent));
-        Assert.Contains("On. Alerts are emailed to the address you sign in with.", page.Markup);
+        Assert.Contains("Pounce emails the address you sign in with.", page.Markup);
         Assert.Contains("Not connected.", page.Markup);
         Assert.Single(page.FindAll("button"), b => b.TextContent.Trim() == "Connect Discord");
     }
@@ -100,18 +128,18 @@ public class AlertDestinationsTests : WebTest
     [InlineData(TestOutcome.NoAnswer, "Check your connection", "error", false)]
     public void Email_test_says_what_happened_and_waits_before_another(TestOutcome result, string expected, string colour, bool waits)
     {
-        _destinations.Testing = result;
+        Destinations.Testing = result;
         var page = Open();
 
         page.FindAll("button").Single(b => b.TextContent.Trim() == "Send test email").Click();
 
-        Assert.Equal([$"test {FakeDestinations.EmailId}"], _destinations.Calls);
+        Assert.Equal([$"test {FakeDestinations.EmailId}"], Destinations.Calls);
         var said = page.FindAll("[role=status] p").Single(p => p.TextContent.Contains(expected));
         Assert.Contains($"mud-{colour}-text", said.ClassName);
         var button = page.FindAll("button").First();
         Assert.Equal(waits ? "true" : "false", button.GetAttribute("aria-disabled"));
         button.Click();
-        Assert.Equal(waits ? 1 : 2, _destinations.Calls.Count);
+        Assert.Equal(waits ? 1 : 2, Destinations.Calls.Count);
         Assert.Equal(waits ? "Send again in 60s" : "Send test email", button.TextContent.Trim());
     }
 
@@ -132,19 +160,19 @@ public class AlertDestinationsTests : WebTest
     [Fact]
     public void Connected_discord_can_be_tested_and_email_has_no_test_until_it_exists()
     {
-        _destinations.Answer = new(true, null, new(true, "https://discord.com/x", Channel));
+        Destinations.Answer = FakeDestinations.With(new AlertDestination(null, "Email", "Email", true), Discord);
         var page = Open();
 
-        Assert.Single(page.FindAll("button"), b => b.TextContent.Trim() == "Send test message").Click();
+        Assert.Single(page.FindAll("button"), b => b.TextContent.Trim() == "Send test to Discord").Click();
 
-        Assert.Equal([$"test {Channel}"], _destinations.Calls);
+        Assert.Equal([$"test {Channel}"], Destinations.Calls);
         Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Check your Discord"));
     }
 
     [Fact]
     public void Discord_says_when_it_is_not_set_up()
     {
-        _destinations.Answer = new(true, FakeDestinations.EmailId, new(false, null, null));
+        Destinations.Answer = new([FakeDestinations.Email], new(false, null));
 
         var page = Open();
 
@@ -155,7 +183,7 @@ public class AlertDestinationsTests : WebTest
     [Fact]
     public void Connected_discord_can_be_disconnected_and_undone()
     {
-        _destinations.Answer = new(true, FakeDestinations.EmailId, new(true, "https://discord.com/oauth2/authorize?client_id=1", Channel));
+        Destinations.Answer = FakeDestinations.With(FakeDestinations.Email, Discord);
         var page = Open("alerts?discord=connected");
         Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Discord is connected"));
 
@@ -165,16 +193,88 @@ public class AlertDestinationsTests : WebTest
         page.WaitForAssertion(() => Button(page, "Undo"));
         Button(page, "Undo").Click();
 
-        Assert.Equal([$"disconnect {Channel}", $"undo {Channel}"], _destinations.Calls);
+        Assert.Equal([$"disconnect {Channel}", $"undo {Channel}"], Destinations.Calls);
         page.WaitForAssertion(() => Button(page, "Disconnect Discord"));
         // Once to Connect Discord after disconnecting, then back to Disconnect Discord after undoing.
         page.WaitForAssertion(() => JSInterop.VerifyInvoke("Blazor._internal.domWrapper.focus", 2));
     }
 
     [Fact]
+    public void Each_channel_has_its_own_controls_and_another_can_be_connected()
+    {
+        Destinations.Answer = FakeDestinations.With(FakeDestinations.Email, Discord, Deals);
+        var page = Open("alerts?discord=connected");
+
+        Assert.Equal(["Discord", "Deals"], page.FindAll("h3").Select(h => h.TextContent));
+        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Another Discord channel is connected"));
+        Assert.Equal([true, true, false], page.FindAll("input[type=checkbox]").Select(i => i.HasAttribute("checked")));
+        Button(page, "Disconnect Deals").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(["Discord"], page.FindAll("h3").Select(h => h.TextContent)));
+        Assert.Equal([$"disconnect {Deals.Id}"], Destinations.Calls);
+        Button(page, "Connect another channel").Click();
+        Assert.StartsWith("https://discord.com/oauth2/authorize", Navigation.Uri);
+    }
+
+    [Fact]
+    public void Email_can_be_turned_off_for_all_products()
+    {
+        var page = Open();
+
+        page.Find("input[type=checkbox]").Change(false);
+
+        page.WaitForAssertion(() => Assert.False(page.Find("input[type=checkbox]").HasAttribute("checked")));
+        Assert.Equal([$"change {FakeDestinations.EmailId} False"], Destinations.Calls);
+    }
+
+    [Fact]
+    public void Switch_goes_back_if_it_could_not_be_saved()
+    {
+        Destinations.Changing = ChangeResult.NoAnswer;
+        var page = Open();
+
+        page.Find("input[type=checkbox]").Change(false);
+
+        page.WaitForAssertion(() => Assert.Contains(page.FindAll("[role=alert]"), a => a.TextContent.Contains("couldn’t save that")));
+        Assert.True(page.Find("input[type=checkbox]").HasAttribute("checked"));
+    }
+
+    [Fact]
+    public void Channel_can_be_renamed()
+    {
+        Destinations.Answer = FakeDestinations.With(FakeDestinations.Email, Discord);
+        var page = Open();
+
+        page.Find("input[type=text]").Change(" ");
+        Button(page, "Save name").Click();
+        Assert.Contains("Enter a name", page.Markup);
+        Assert.Empty(Destinations.Calls);
+
+        page.Find("input[type=text]").Change("Kettles");
+        Button(page, "Save name").Click();
+
+        page.WaitForAssertion(() => Assert.Equal("Kettles", page.Find("h3").TextContent));
+        Assert.Contains("Name saved", page.Markup);
+        Button(page, "Disconnect Kettles");
+    }
+
+    [Fact]
+    public void Name_already_used_is_explained_and_kept()
+    {
+        (Destinations.Answer, Destinations.Changing) = (FakeDestinations.With(FakeDestinations.Email, Discord), ChangeResult.Refused);
+        var page = Open();
+
+        page.Find("input[type=text]").Change("Deals");
+        Button(page, "Save name").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("You already use that name", page.Markup));
+        Assert.Equal("Deals", page.Find("input[type=text]").GetAttribute("value"));
+    }
+
+    [Fact]
     public void Undo_that_is_too_late_says_so()
     {
-        (_destinations.Answer, _destinations.CanUndo) = (new(true, FakeDestinations.EmailId, new(true, "https://discord.com/x", Channel)), false);
+        (Destinations.Answer, Destinations.CanUndo) = (FakeDestinations.With(FakeDestinations.Email, Discord), false);
         var page = Open();
 
         Button(page, "Disconnect Discord").Click();
@@ -187,25 +287,104 @@ public class AlertDestinationsTests : WebTest
     [Fact]
     public void Problems_are_explained()
     {
-        (_destinations.Answer, _destinations.CanDisconnect) = (new(true, FakeDestinations.EmailId, new(true, "https://discord.com/x", Channel)), null);
+        (Destinations.Answer, Destinations.CanDisconnect) = (FakeDestinations.With(FakeDestinations.Email, Discord), null);
         var page = Open();
         Button(page, "Disconnect Discord").Click();
         Assert.Contains("couldn’t disconnect Discord", page.Find("[role=alert]").TextContent);
 
-        _destinations.Answer = null;
+        Destinations.Answer = null;
         var failed = Open();
         Assert.Contains("couldn’t load this", failed.Find("[role=alert]").TextContent);
         Assert.NotNull(Button(failed, "Try again"));
     }
 }
 
+public class ProductAlertsTests : WebTest
+{
+    private static readonly AlertDestination Deals = new(Guid.NewGuid(), "Discord", "Deals", false);
+
+    private IRenderedComponent<ProductAlerts> Open()
+    {
+        return Render<ProductAlerts>(p => p.Add(a => a.WatchId, Guid.NewGuid()));
+    }
+
+    public ProductAlertsTests() => Destinations.Answer = FakeDestinations.With(FakeDestinations.Email, Deals);
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<ProductAlerts> page, string text) => page.FindAll("button").Single(b => b.TextContent.Trim() == text);
+
+    [Fact]
+    public void Product_starts_with_the_usual_places_and_can_choose_others()
+    {
+        var page = Open();
+        Assert.Contains("Alerts go to Email.", page.Markup);
+
+        page.Find("input[type=checkbox]").Change(false);
+        // It starts from what happens now.
+        Assert.Equal([false, true, false], page.FindAll("input[type=checkbox]").Select(i => i.HasAttribute("checked")));
+        page.FindAll("input[type=checkbox]")[1].Change(false);
+        Assert.Contains("only appear under the bell", page.Markup);
+        page.FindAll("input[type=checkbox]")[2].Change(true);
+        Assert.DoesNotContain("only appear under the bell", page.Markup);
+        Button(page, "Save places").Click();
+
+        Assert.Equal([$"choose {Deals.Id}"], Destinations.Calls);
+        Assert.Contains("Places saved", page.Find("[role=status]").TextContent);
+    }
+
+    [Fact]
+    public void Saved_choice_is_shown_and_can_go_back_to_the_usual_places()
+    {
+        Destinations.Choice = new([]);
+        var page = Open();
+        Assert.Contains("only appear under the bell", page.Markup);
+        Button(page, "Save places").Click();
+
+        page.Find("input[type=checkbox]").Change(true);
+        Button(page, "Save places").Click();
+
+        Assert.Equal(["choose ", "choose usual"], Destinations.Calls);
+    }
+
+    [Fact]
+    public void No_usual_places_means_only_the_bell()
+    {
+        Destinations.Answer = FakeDestinations.With(Deals);
+
+        Assert.Contains("None are switched on, so alerts only appear under the bell.", Open().Markup);
+    }
+
+    [Theory]
+    [InlineData(ChangeResult.Refused, "isn’t connected any more")]
+    [InlineData(ChangeResult.NoAnswer, "Check your connection")]
+    public void Problem_saving_is_explained(ChangeResult result, string expected)
+    {
+        Destinations.Changing = result;
+        var page = Open();
+
+        Button(page, "Save places").Click();
+
+        Assert.Contains(expected, page.Find("[role=status]").TextContent);
+    }
+
+    [Fact]
+    public void Loading_can_be_tried_again()
+    {
+        Destinations.Choice = null;
+        var page = Open();
+        Assert.Contains("couldn’t load this", page.Find("[role=alert]").TextContent);
+
+        Destinations.Choice = new((IReadOnlyList<Guid>?)null);
+        Button(page, "Load alert places again").Click();
+
+        Assert.Contains("Alerts go to Email.", page.Markup);
+    }
+}
+
 public class DiscordConnectedTests : WebTest
 {
-    private readonly FakeDestinations _destinations = new();
 
     public DiscordConnectedTests()
     {
-        Services.AddSingleton<IAlertDestinations>(_destinations);
         JSInterop.Setup<string?>("sessionStorage.getItem", WhereAlertsGo.StateKey).SetResult("abc");
     }
 
@@ -220,7 +399,7 @@ public class DiscordConnectedTests : WebTest
     {
         Return("code=the-code&state=abc");
 
-        Assert.Equal(["connect the-code"], _destinations.Calls);
+        Assert.Equal(["connect the-code"], Destinations.Calls);
         Assert.EndsWith("/alerts?discord=connected", Navigation.Uri);
         JSInterop.VerifyInvoke("sessionStorage.removeItem");
     }
@@ -233,7 +412,7 @@ public class DiscordConnectedTests : WebTest
     {
         var page = Return(query);
 
-        Assert.Empty(_destinations.Calls);
+        Assert.Empty(Destinations.Calls);
         Assert.Contains("couldn’t check this connection came from you", page.Find("[role=alert]").TextContent);
     }
 
@@ -242,7 +421,7 @@ public class DiscordConnectedTests : WebTest
     {
         var page = Return("error=access_denied&state=abc");
 
-        Assert.Empty(_destinations.Calls);
+        Assert.Empty(Destinations.Calls);
         Assert.Contains("Discord wasn’t connected", page.Find("[role=alert]").TextContent);
     }
 
@@ -251,7 +430,7 @@ public class DiscordConnectedTests : WebTest
     [InlineData(ConnectResult.NoAnswer, "Check your connection")]
     public void Failed_connection_is_explained(ConnectResult result, string expected)
     {
-        _destinations.Connecting = result;
+        Destinations.Connecting = result;
 
         var page = Return("code=c&state=abc");
 
