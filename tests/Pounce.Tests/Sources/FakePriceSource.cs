@@ -6,8 +6,8 @@ namespace Pounce.Tests.Sources;
 public sealed class FakeSearch(Func<ProductQuery, IReadOnlyList<ListingCandidate>> answer) : IProductSearch
 {
     public string Key => "search";
-    public int? MonthlyRequests { get; init; }
-    public decimal CostPerRequest { get; init; }
+    public int? MonthlyRequests { get; set; }
+    public decimal CostPerRequest { get; set; }
     public Uri? AddressOf(ListingRef listing) => new($"https://shop.example/{listing.Shop.ExternalId}/{listing.ExternalId}");
     public List<(string Name, string Shop)> Asked { get; } = [];
 

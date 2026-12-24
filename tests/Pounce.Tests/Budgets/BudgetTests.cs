@@ -358,6 +358,61 @@ public abstract class BudgetTests(ApiFactory factory, TestDatabase database) : I
         Assert.Empty((await admin.GetFromJsonAsync<AlertList>("/api/alerts", Stop))!.Latest);
     }
 
+    [Fact]
+    public async Task Owners_are_told_once_when_checks_stop_and_once_when_searches_do()
+    {
+        // Checks may use 8 of the 10.
+        _search.MonthlyRequests = 10;
+        _search.CostPerRequest = 0;
+        for (var i = 0; i < 7; i++) await SearchAsync();
+        Assert.Empty(await RequestAlertsAsync());
+
+        await SearchAsync();
+        await SearchAsync();
+        Assert.Equal([AlertType.RequestsNearlyUsedUp], await RequestAlertsAsync());
+
+        for (var i = 0; i < 3; i++) await SearchAsync();
+        Assert.Equal([AlertType.RequestsNearlyUsedUp, AlertType.RequestsUsedUp], await RequestAlertsAsync());
+
+        // The next billing period starts on 1 February.
+        _clock.Now = _clock.Now.AddDays(1);
+        for (var i = 0; i < 8; i++) await SearchAsync();
+        Assert.Equal([AlertType.RequestsNearlyUsedUp, AlertType.RequestsUsedUp, AlertType.RequestsNearlyUsedUp], await RequestAlertsAsync());
+    }
+
+    [Fact]
+    public async Task Request_that_the_budget_refuses_does_not_say_requests_have_run_out()
+    {
+        _search.MonthlyRequests = 10;
+        await SetAsync(7);
+        for (var i = 0; i < 9; i++) await SearchAsync();
+
+        Assert.Empty(await RequestAlertsAsync());
+        Assert.Contains(AlertType.BudgetUsedUp, await AlertsAsync());
+    }
+
+    [Fact]
+    public async Task Searches_at_the_same_time_only_tell_owners_once()
+    {
+        _search.MonthlyRequests = 10;
+        _search.CostPerRequest = 0;
+        for (var i = 0; i < 7; i++) await SearchAsync();
+
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => SearchAsync()));
+
+        Assert.Equal([AlertType.RequestsNearlyUsedUp, AlertType.RequestsUsedUp], await RequestAlertsAsync());
+    }
+
+    private Task SearchAsync() => Sources().SearchAsync("search", new ProductQuery("kettle"), new ShopRef("shop"), Stop);
+
+    private async Task<List<AlertType>> RequestAlertsAsync()
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        var alerts = await connected.Alerts.Where(alert => alert.Source != null).OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Type).ToListAsync(Stop);
+        Assert.All(alerts, alert => Assert.Equal((null, null, "search"), (alert.OwnerId, alert.WatchId, alert.Source)));
+        return [.. alerts.Select(alert => alert.Type)];
+    }
+
     private async Task<List<AlertType>> AlertsAsync()
     {
         await using var connected = await database.ConnectAsync(Stop);

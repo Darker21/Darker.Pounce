@@ -121,7 +121,7 @@
         await LoadAsync();
     }
 
-    private static string? Address(AlertSummary alert) => alert.Type is AlertType.BudgetNearlyUsedUp or AlertType.BudgetUsedUp
+    private static string? Address(AlertSummary alert) => alert.Type is AlertType.BudgetNearlyUsedUp or AlertType.BudgetUsedUp or AlertType.RequestsNearlyUsedUp or AlertType.RequestsUsedUp
         ? "budget"
         : alert.WatchId is { } watch ? $"products/{watch}" : null;
 
@@ -130,6 +130,8 @@
     {
         AlertType.BudgetNearlyUsedUp => "The budget is nearly used up",
         AlertType.BudgetUsedUp => "The budget is used up",
+        AlertType.RequestsNearlyUsedUp => $"Daily {alert.Shop} checks have stopped",
+        AlertType.RequestsUsedUp => $"{alert.Shop} searches have stopped too",
         AlertType.ChecksFailing => $"Some {alert.Shop} checks keep failing",
         _ => $"{alert.Shop} checks may be broken",
     };
@@ -152,6 +154,8 @@
         },
         AlertType.BudgetNearlyUsedUp => "At least 80% of the month’s budget is spent. Checks that cost money stop if it runs out.",
         AlertType.BudgetUsedUp => "Checks that cost money have stopped until next month, or until an Owner raises the budget.",
+        AlertType.RequestsNearlyUsedUp => "80% of the month’s requests are used, and the rest are kept for searches. The Budget page says when they start again.",
+        AlertType.RequestsUsedUp => "All of the month’s requests are used. The Budget page says when they start again.",
         _ => $"Most {alert.Shop} listings checked recently weren’t found. People haven’t been told.",
     };
 

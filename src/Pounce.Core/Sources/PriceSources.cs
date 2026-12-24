@@ -139,8 +139,14 @@ public sealed class PriceSources : IPriceSources
                 _logger.LogWarning("{Source} has used its requests for this billing period", source.Key);
                 return Reservation.UsedUp;
             }
+            if (source.MonthlyRequests is { } all
+                && await RequestsRule.ApplyAsync(database, source.Key, made[0], all * PercentForChecks / 100, all, period, now, token) is { } running)
+            {
+                database.Add(running);
+            }
             if (source.CostPerRequest == 0 || made[0] <= source.FreeRequests)
             {
+                await database.SaveChangesAsync(token);
                 await transaction.CommitAsync(token);
                 return Reservation.Made;
             }
@@ -156,14 +162,12 @@ public sealed class PriceSources : IPriceSources
                 _logger.LogWarning("{Source} wasn't asked, because this month's budget is used up", source.Key);
                 // This undoes the count above, so the alert needs its own transaction.
                 await transaction.RollbackAsync(token);
+                database.ChangeTracker.Clear();
                 await TellOwnersItIsUsedUpAsync(database, budget, month, source.CostPerRequest, now, token);
                 return Reservation.UsedUp;
             }
-            if (await BudgetRule.ApplyAsync(database, budget, spent[0], source.CostPerRequest, now, token) is { } alert)
-            {
-                database.Add(alert);
-                await database.SaveChangesAsync(token);
-            }
+            if (await BudgetRule.ApplyAsync(database, budget, spent[0], source.CostPerRequest, now, token) is { } alert) database.Add(alert);
+            await database.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             return Reservation.Made;
         }, cancellationToken);

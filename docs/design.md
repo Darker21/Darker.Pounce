@@ -337,6 +337,8 @@ Scheduled checks may use at most 80% of a request limit, which keeps 20% free fo
 
 Requests are counted by billing period, in UTC. Each source has its own billing day, and a shorter month uses its last day instead. Each request is counted before it's made, so one that fails still counts. If the count can't be read, the request isn't made. When a source's share is used up, its checks wait until its next billing period.
 
+Owners get an alert under the bell when a source's daily checks stop at 80%, and another when none are left for searches. Each is sent once in a billing period.
+
 Free requests left is the source's free requests minus the count, so it isn't stored. It only includes requests Pounce made, not others made with the same key.
 
 ### Budget check
@@ -620,6 +622,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Build the Budget page: summary, edit, pause and history. Move the limit from code to the `Budget` table
 - [x] Add undo for budget changes
 - [x] Alert Owners at 80% and 100% of the budget
+- [x] Alert Owners when a source's monthly requests run low or run out
 - [ ] Purge watches 30 days after they were stopped
 
 **Done when** the Owner can change a budget and undo it from the site.
