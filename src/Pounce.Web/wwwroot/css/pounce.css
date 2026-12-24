@@ -17,6 +17,12 @@
 /* Comfortable touch targets. Medium MudButtons already reach 44px through the theme. */
 .mud-nav-link {
     min-height: 44px;
+    font-weight: 600;
+}
+
+/* MudBlazor marks its own weight as important, so this has to as well. */
+.mud-nav-link.active:not(.mud-nav-link-disabled) {
+    font-weight: 800 !important;
 }
 
 .mud-snackbar .mud-icon-button {
@@ -163,6 +169,17 @@ summary.pounce-target {
 .pounce-logo {
     display: block;
     height: 40px;
+}
+
+/* Leaves room for the buttons either side on the narrowest phones. The link is still a 44px target. */
+@media (max-width: 359.98px) {
+    .pounce-logo-link {
+        padding: 6px 0;
+    }
+
+    .pounce-logo {
+        height: 32px;
+    }
 }
 
 .pounce-companion {

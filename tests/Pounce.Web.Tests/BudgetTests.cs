@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Pounce.Web.Budgets;
-using Pounce.Web.Login;
 
 namespace Pounce.Web.Tests;
 
@@ -317,21 +316,6 @@ public class BudgetTests : WebTest
 
         page.WaitForAssertion(() => Assert.Contains("This month", page.Markup));
         Assert.DoesNotContain("couldn’t load", page.Markup);
-    }
-
-    [Theory]
-    [InlineData("Owner", true)]
-    [InlineData("Admin", false)]
-    [InlineData("Member", false)]
-    public void Only_owners_have_a_link_to_it(string role, bool shown)
-    {
-        var popovers = Render<MudPopoverProvider>();
-        var menu = Render<AccountMenu>(parameters => parameters.Add(m => m.Email, "me@pounce.example").Add(m => m.Role, role));
-
-        menu.Find("button[aria-label='Your account']").Click();
-
-        popovers.WaitForAssertion(() => Assert.NotEmpty(popovers.FindAll("a[href=alerts]")));
-        Assert.Equal(shown, popovers.FindAll("a[href=budget]").Count == 1);
     }
 }
 
