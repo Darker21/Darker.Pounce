@@ -33,6 +33,7 @@ Version one serves one user and proves the whole loop: add products, check price
 | Shop groups | None, because Pounce can only search Amazon so far | Groups and shop rules, once there's a second shop; admin screens; private groups for members |
 | Limits | Checks per listing, requests per source, money per source and in total | Slow down at 80%; cost estimate when adding a watch |
 | Budget page | Spend summary, edit limits, pause switch, change history | Daily spend chart and forecast |
+| Getting around | Side nav on computers and a menu on phones: Watch list, Add products, Where alerts go, and Budget for Owners. The account menu has only their email, role and “Sign out” | |
 | Alerts | A notification tray on the site, plus email and Discord with a “Send test” button | Full notifications page; ntfy, Pushover, custom webhooks |
 | Accounts | Owner, Admin and Member roles; sign-up closed | Discord login; sharing with friends |
 | Undo | Deleting or stopping a watch; budget changes | Every other destructive action, as each is built |

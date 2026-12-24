@@ -11,11 +11,6 @@
             }
         </div>
         <MudDivider Class="my-1" />
-        <MudMenuItem Icon="@Icons.Material.Outlined.NotificationsActive" Href="alerts">Where alerts go</MudMenuItem>
-        @if (Role == "Owner")
-        {
-            <MudMenuItem Icon="@Icons.Material.Outlined.Savings" Href="budget">Budget</MudMenuItem>
-        }
         <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="SignOut">Sign out</MudMenuItem>
     </MudMenu>
 </MudTooltip>

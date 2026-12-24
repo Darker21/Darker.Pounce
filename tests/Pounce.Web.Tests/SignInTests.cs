@@ -32,9 +32,46 @@ public class SignInTests : WebTest
             Assert.Contains("owner@pounce.example", menu);
             Assert.Contains("Owner", menu);
             Assert.Contains("Sign out", menu);
-            Assert.Contains("href=\"alerts\"", menu);
-            Assert.Contains("Where alerts go", menu);
         });
+    }
+
+    [Theory]
+    [InlineData("Owner", "Watch list,Add products,Where alerts go,Budget")]
+    [InlineData("Admin", "Watch list,Add products,Where alerts go")]
+    [InlineData("Member", "Watch list,Add products,Where alerts go")]
+    public void Side_nav_and_phone_menu_list_the_same_pages_for_their_role(string role, string expected)
+    {
+        Accounts.Answer = new Account(AccountState.Ready, role);
+        _signIn.SetAuthorized("someone@pounce.example");
+        var layout = ShowLayout();
+
+        Assert.Equal(expected, string.Join(",", layout.FindAll("nav[aria-label=Pages] a").Select(link => link.TextContent.Trim())));
+        layout.Find("button[aria-label=Pages]").Click();
+        layout.WaitForAssertion(() => Assert.Equal(expected, string.Join(",", layout.FindAll("[role=menuitem]").Select(item => item.TextContent.Trim()))));
+    }
+
+    [Theory]
+    [InlineData("", "Watch list")]
+    [InlineData("add", "Add products")]
+    [InlineData("alerts/discord?code=abc", "Where alerts go")]
+    [InlineData("budget", "Budget")]
+    public void Side_nav_marks_the_page_they_are_on(string address, string expected)
+    {
+        _signIn.SetAuthorized("owner@pounce.example");
+        Navigation.NavigateTo(address);
+
+        Assert.Equal(expected, ShowLayout().Find("nav[aria-label=Pages] a[aria-current=page]").TextContent.Trim());
+    }
+
+    [Fact]
+    public void Signed_out_person_has_no_side_nav() => Assert.Empty(ShowLayout().FindAll("nav, button[aria-label=Pages]"));
+
+    [Fact]
+    public void Person_without_a_role_has_no_side_nav()
+    {
+        Accounts.Answer = new Account(AccountState.NoRole);
+        _signIn.SetAuthorized("someone@pounce.example");
+        Assert.Empty(ShowLayout().FindAll("nav, button[aria-label=Pages]"));
     }
 
     [Fact]

@@ -10,6 +10,18 @@
 <CascadingValue Name="IsDarkMode" Value="_isDarkMode">
     <MudLayout>
         <MudAppBar Elevation="0">
+            <AuthorizeView Context="_">
+                @if (HasPages)
+                {
+                    <MudMenu Icon="@Icons.Material.Outlined.Menu" AriaLabel="Pages" Variant="Variant.Outlined" Color="Color.Secondary" DropShadow="false"
+                             Class="pounce-round mr-2 d-md-none" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft">
+                        @foreach (var place in Destination.For(_account?.Role))
+                        {
+                            <MudMenuItem @key="place.Name" Icon="@place.Icon" Href="@place.Address">@place.Name</MudMenuItem>
+                        }
+                    </MudMenu>
+                }
+            </AuthorizeView>
             <MudLink Href="" Class="pounce-logo-link" aria-label="Pounce home">
                 <img class="pounce-logo" src="brand/logo/pounce-logo-@(_isDarkMode ? "dark" : "light").svg" alt="" />
             </MudLink>
@@ -22,6 +34,20 @@
                 <AccountMenu Email="@(context.User.Identity?.Name ?? "Signed in")" Role="@_account?.Role" />
             </AuthorizeView>
         </MudAppBar>
+        <AuthorizeView Context="_">
+            @if (HasPages)
+            {
+                @* It closes itself on a phone, where the menu above takes over, and opens again if the window gets wider. *@
+                <MudDrawer @bind-Open="_navOpen" ClipMode="DrawerClipMode.Always" Elevation="0">
+                    <MudNavMenu Color="Color.Primary" Class="pt-4 d-none d-md-block" aria-label="Pages">
+                        @foreach (var place in Destination.For(_account?.Role))
+                        {
+                            <MudNavLink @key="place.Name" Icon="@place.Icon" Href="@place.Address" Match="place.Match">@place.Name</MudNavLink>
+                        }
+                    </MudNavMenu>
+                </MudDrawer>
+            }
+        </AuthorizeView>
         <MudMainContent>
             <MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
                 @switch (_account?.State)
@@ -44,6 +70,10 @@
     private bool _isDarkMode;
     private Account? _account;
     private bool _asked;
+    private bool _navOpen = true;
+
+    /// <summary>Without a role, no page would work.</summary>
+    private bool HasPages => _account?.State is not AccountState.NoRole;
 
     [CascadingParameter]
     private Task<AuthenticationState> SignIn { get; set; } = null!;
