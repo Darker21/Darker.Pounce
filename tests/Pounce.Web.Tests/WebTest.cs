@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Pounce.Web.Alerts;
+using Pounce.Web.Budgets;
 using Pounce.Web.Login;
 using Pounce.Web.Products;
 
@@ -110,6 +111,7 @@ public abstract class WebTest : BunitContext
     protected FakeWatches Watches { get; } = new();
     protected FakeAlerts Alerts { get; } = new();
     protected FakeDestinations Destinations { get; } = new();
+    protected FakeBudgets Budgets { get; } = new();
 
     protected BunitNavigationManager Navigation => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
 
@@ -121,6 +123,7 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton<IProductWatches>(Watches);
         Services.AddSingleton<IAlertService>(Alerts);
         Services.AddSingleton<IAlertDestinations>(Destinations);
+        Services.AddSingleton<IBudgetService>(Budgets);
     }
 
     /// <summary>What the browser tab would say.</summary>

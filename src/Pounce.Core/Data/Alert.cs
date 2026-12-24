@@ -1,7 +1,7 @@
 namespace Pounce.Core.Data;
 
-/// <summary>SourceBroken and ChecksFailing are only for Owners. ProductFailing is what an Owner passes on to the people affected.</summary>
-public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing }
+/// <summary>SourceBroken, ChecksFailing and the budget ones are only for Owners. ProductFailing is what an Owner passes on to the people affected.</summary>
+public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing, BudgetNearlyUsedUp, BudgetUsedUp }
 
 /// <summary>Something one person should know. Always filter on <see cref="OwnerId"/>.</summary>
 public sealed class Alert
@@ -18,7 +18,7 @@ public sealed class Alert
 
     public Guid? ListingId { get; init; }
 
-    /// <summary>The source an Owner's alert is about.</summary>
+    /// <summary>The source an Owner's alert is about. Null for the budget, which covers them all.</summary>
     public string? Source { get; init; }
 
     /// <summary>In pounds, for one item. Only price alerts have one.</summary>

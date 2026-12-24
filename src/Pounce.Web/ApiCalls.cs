@@ -32,23 +32,31 @@ internal static class ApiCalls
     }
 
     /// <returns>Null if there was no answer.</returns>
-    public static async Task<HttpStatusCode?> TrySendAsync(this HttpClient api, HttpMethod method, string address, object? body = null)
+    public static async Task<HttpStatusCode?> TrySendAsync(this HttpClient api, HttpMethod method, string address, object? body = null) =>
+        (await api.AskAsync<object>(method, address, body, read: false)).Status;
+
+    /// <returns>What came back, if it worked. The status is null if there was no answer.</returns>
+    public static Task<(HttpStatusCode? Status, T? Found)> TryAskAsync<T>(this HttpClient api, HttpMethod method, string address, object? body = null)
+        where T : class => api.AskAsync<T>(method, address, body, read: true);
+
+    private static async Task<(HttpStatusCode? Status, T? Found)> AskAsync<T>(
+        this HttpClient api, HttpMethod method, string address, object? body, bool read) where T : class
     {
         try
         {
             using var request = new HttpRequestMessage(method, address) { Content = body is null ? null : JsonContent.Create(body) };
             using var response = await api.SendAsync(request);
-            return response.StatusCode;
+            return (response.StatusCode, read && response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<T>() : null);
         }
         catch (AccessTokenNotAvailableException expired)
         {
             // Their login ran out and couldn't be renewed, so they need to sign in again.
             expired.Redirect();
-            return null;
+            return (null, null);
         }
-        catch (HttpRequestException)
+        catch (Exception problem) when (problem is HttpRequestException or JsonException)
         {
-            return null;
+            return (null, null);
         }
     }
 }

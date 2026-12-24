@@ -6,6 +6,9 @@
     case WatchStatus.ChecksDelayed:
         <MudChip T="string" Variant="Variant.Text" Color="Color.Warning" Icon="@Icons.Material.Outlined.WarningAmber">Checks delayed</MudChip>
         break;
+    case WatchStatus.ChecksPaused:
+        <MudChip T="string" Variant="Variant.Text" Color="Color.Warning" Icon="@Icons.Material.Outlined.WarningAmber">Checks paused</MudChip>
+        break;
     case WatchStatus.NoLongerFound:
         <MudChip T="string" Variant="Variant.Text" Color="Color.Error" Icon="@Icons.Material.Outlined.Close">No longer found</MudChip>
         break;

@@ -67,6 +67,7 @@ public class WatchListTests : WebTest
     [InlineData(WatchStatus.Waiting, "Waiting")]
     [InlineData(WatchStatus.BelowTarget, "Below target")]
     [InlineData(WatchStatus.ChecksDelayed, "Checks delayed")]
+    [InlineData(WatchStatus.ChecksPaused, "Checks paused")]
     [InlineData(WatchStatus.NoLongerFound, "No longer found")]
     public void Status_has_words_and_an_icon(WatchStatus status, string expected)
     {

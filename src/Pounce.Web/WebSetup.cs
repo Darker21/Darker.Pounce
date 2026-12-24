@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 using MudBlazor.Services;
 using Pounce.Web.Alerts;
+using Pounce.Web.Budgets;
 using Pounce.Web.Login;
 using Pounce.Web.Products;
 
@@ -32,6 +33,7 @@ public static class WebSetup
             services.AddHttpClient<IProductSearch, ProductSearch>(http => http.BaseAddress = api),
             services.AddHttpClient<IProductWatches, ProductWatches>(http => http.BaseAddress = api),
             services.AddHttpClient<IAlertService, AlertService>(http => http.BaseAddress = api),
+            services.AddHttpClient<IBudgetService, BudgetService>(http => http.BaseAddress = api),
             services.AddHttpClient<IAlertDestinations, AlertDestinations>(http => http.BaseAddress = api),
         })
         {

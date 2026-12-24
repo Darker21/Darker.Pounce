@@ -6,6 +6,9 @@ public interface IPriceSource
     /// <summary>Saved with every listing, so never change it.</summary>
     string Key { get; }
 
+    /// <summary>What people see.</summary>
+    string Name => Key;
+
     /// <summary>The most requests to make in a billing period, including free ones. Null means there's no limit.</summary>
     int? MonthlyRequests { get; }
 

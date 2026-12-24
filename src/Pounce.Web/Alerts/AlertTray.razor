@@ -30,8 +30,8 @@
                 }
                 @foreach (var alert in _alerts.Latest)
                 {
-                    <MudMenuItem @key="alert.Id" Href="@(alert.WatchId is { } watch ? $"products/{watch}" : null)" OnClick="() => Open(alert)">
-                        <MudText Class="@(alert.Read ? "pounce-break" : "pounce-break pounce-strong")">@(alert.Product ?? (alert.Type == AlertType.ChecksFailing ? $"Some {alert.Shop} checks keep failing" : $"{alert.Shop} checks may be broken"))</MudText>
+                    <MudMenuItem @key="alert.Id" Href="@Address(alert)" OnClick="() => Open(alert)">
+                        <MudText Class="@(alert.Read ? "pounce-break" : "pounce-break pounce-strong")">@(alert.Product ?? Title(alert))</MudText>
                         <MudText Typo="Typo.body2">
                             @if (alert.Type == AlertType.TargetPrice)
                             {
@@ -121,6 +121,19 @@
         await LoadAsync();
     }
 
+    private static string? Address(AlertSummary alert) => alert.Type is AlertType.BudgetNearlyUsedUp or AlertType.BudgetUsedUp
+        ? "budget"
+        : alert.WatchId is { } watch ? $"products/{watch}" : null;
+
+    /// <summary>For an Owner's alert, which has no product.</summary>
+    private static string Title(AlertSummary alert) => alert.Type switch
+    {
+        AlertType.BudgetNearlyUsedUp => "The budget is nearly used up",
+        AlertType.BudgetUsedUp => "The budget is used up",
+        AlertType.ChecksFailing => $"Some {alert.Shop} checks keep failing",
+        _ => $"{alert.Shop} checks may be broken",
+    };
+
     private static string Describe(AlertSummary alert) => alert.Type switch
     {
         AlertType.ListingGone => $"No longer found at {alert.Shop}. " + alert.OtherShops switch
@@ -137,6 +150,8 @@
             Forwarding.Done => "The people watching them have been told.",
             _ => "Nobody needs telling now.",
         },
+        AlertType.BudgetNearlyUsedUp => "At least 80% of the month’s budget is spent. Checks that cost money stop if it runs out.",
+        AlertType.BudgetUsedUp => "Checks that cost money have stopped until next month, or until an Owner raises the budget.",
         _ => $"Most {alert.Shop} listings checked recently weren’t found. People haven’t been told.",
     };
 

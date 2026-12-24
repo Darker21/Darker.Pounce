@@ -105,6 +105,13 @@ public class PriceSourcesTests
     public void Billing_period_starts_on_the_latest_billing_day(string today, int billingDay, string expected) =>
         Assert.Equal(Day(expected), PriceSources.PeriodStart(Day(today), billingDay));
 
+    [Theory]
+    [InlineData("2026-12-18", 1, "2027-01-01")]
+    [InlineData("2027-01-31", 31, "2027-02-28")]
+    [InlineData("2027-02-28", 31, "2027-03-31")]
+    public void Next_billing_period_starts_a_month_later(string today, int billingDay, string expected) =>
+        Assert.Equal(Day(expected), PriceSources.Period(Day(today), billingDay).Next);
+
     private static DateOnly Day(string date) => DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
 
     [Theory]

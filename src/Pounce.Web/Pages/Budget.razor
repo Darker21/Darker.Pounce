@@ -1,0 +1,232 @@
+@page "/budget"
+@using System.Globalization
+@using Pounce.Web.Budgets
+@inject IBudgetService Budgets
+@inject IDialogService Dialogs
+@inject ISnackbar Toasts
+@inject NavigationManager Navigation
+
+<PageTitle>Budget - Pounce</PageTitle>
+
+<MudText Typo="Typo.h1" Class="mb-2">Budget</MudText>
+<MudText Class="mb-6">The most Pounce can spend on checks and searches each month. Only Owners can see this page.</MudText>
+
+<div role="alert">
+    @if (_problem is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_problem</MudAlert>
+    }
+</div>
+
+@if (_refused)
+{
+    <MudButton Href="" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false">Go to your watch list</MudButton>
+}
+else if (_budget is null)
+{
+    @if (_failed)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="LoadAsync">Try again</MudButton>
+    }
+    else
+    {
+        <p class="pounce-hidden" role="status">Loading the budget</p>
+        <MudSkeleton Height="160px" />
+    }
+}
+else
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
+        <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">This month</MudText>
+        <div role="status">
+            @if (_budget.Paused)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-4">Paid checks are paused</MudAlert>
+            }
+            else if (Left == 0)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-4">The budget is used up. Checks that cost money stop until @Day(_budget.ResetsOn), or until you raise it.</MudAlert>
+            }
+            else if (Percent >= 80)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-4">The budget is nearly used up</MudAlert>
+            }
+        </div>
+        <MudText Class="mb-2"><span class="pounce-price pounce-strong">@Money.Show(_budget.Spent)</span> spent of <span class="pounce-price">@Money.Show(_budget.Limit)</span></MudText>
+        <MudProgressLinear Color="@(Percent >= 80 ? Color.Warning : Color.Primary)" Size="Size.Large" Rounded="true" Value="Percent" aria-label="Budget used" Class="mb-2" />
+        <MudText Typo="Typo.body2" Color="Color.Secondary"><span class="pounce-price">@Money.Show(Left)</span> left. Starts again on @Day(_budget.ResetsOn).</MudText>
+        @foreach (var source in _budget.Sources)
+        {
+            <MudText Typo="Typo.h4" HtmlTag="h3" Class="mt-4">@source.Name</MudText>
+            <MudText>@Requests(source)</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@Free(source) Starts again on @Day(source.ResetsOn).</MudText>
+        }
+    </MudPaper>
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
+        <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-4">Change the budget</MudText>
+        @if (_budget is { NextLimit: { } next, NextLimitStartsAt: { } starts })
+        {
+            <MudText Class="mb-4">It goes up to <span class="pounce-price">@Money.Show(next)</span> at @starts.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture).</MudText>
+        }
+        <form @onsubmit="SaveAsync" @onsubmit:preventDefault="true" novalidate>
+            <MudNumericField T="decimal?" @bind-Value="_limit" Label="Monthly budget" Variant="Variant.Outlined" HideSpinButtons="true" Step="0.01m"
+                             Adornment="Adornment.Start" AdornmentText="£" InputMode="@(InputMode.@decimal)" Immediate="true"
+                             HelperText="From £0 to £100. A higher budget starts after a minute, so you can undo it first"
+                             Error="_limitProblem is not null" ErrorText="@_limitProblem" Class="mb-4" />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false">Save budget</MudButton>
+        </form>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
+        <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">@(_budget.Paused ? "Resume paid checks" : "Pause paid checks")</MudText>
+        <MudText Class="mb-4">
+            @(_budget.Paused
+                ? "Each product is checked at its usual time once you resume, so new prices can take up to a day."
+                : $"This stops every check and search{(Names.Length == 0 ? " that can cost money" : Names)}, including free ones. Prices stay as they are until you resume.")
+        </MudText>
+        <MudButton @ref="_pause" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="PauseAsync">@(_budget.Paused ? "Resume paid checks" : "Pause paid checks")</MudButton>
+    </MudPaper>
+
+    <MudText Typo="Typo.h2" Class="mb-4">Past changes</MudText>
+    @if (_budget.History.Count == 0)
+    {
+        <MudText>Changes to the budget will appear here.</MudText>
+    }
+    else
+    {
+        <MudTable Items="_budget.History" Outlined="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh scope="col">Change</MudTh>
+                <MudTh scope="col">Who</MudTh>
+                <MudTh scope="col">When</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Change">@Describe(context)</MudTd>
+                <MudTd DataLabel="Who">@(context.ByYou ? "You" : "Another Owner")</MudTd>
+                <MudTd DataLabel="When">@context.ChangedAt.ToLocalTime().ToString("d MMMM yyyy 'at' HH:mm", CultureInfo.InvariantCulture)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+}
+
+@code {
+    private const decimal HighestLimit = 100;
+
+    private BudgetDetails? _budget;
+    private bool _failed, _refused, _busy;
+    private string? _problem, _limitProblem;
+    private decimal? _limit;
+    private MudButton? _pause;
+
+    private decimal Left => Math.Max(0, _budget!.Limit - _budget.Spent);
+
+    private double Percent => _budget!.Limit == 0 ? 100 : (double)Math.Min(100, _budget.Spent / _budget.Limit * 100);
+
+    private string Names => _budget!.Sources.Count == 0 ? "" : $" from {string.Join(" and ", _budget.Sources.Select(source => source.Name))}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        (_failed, _problem) = (false, null);
+        var (budget, refused) = await Budgets.ShowAsync();
+        if (budget is null)
+        {
+            (_failed, _refused) = (true, refused);
+            _problem = refused ? "Only Owners can see the budget." : "Pounce couldn’t load the budget. Check your connection, then try again.";
+            return;
+        }
+        _budget = budget;
+        (_limit, _limitProblem) = (budget.NextLimit ?? budget.Limit, null);
+    }
+
+    private async Task SaveAsync()
+    {
+        _limitProblem = _limit is not { } limit || limit is < 0 or > HighestLimit ? $"Enter an amount from £0 to £{HighestLimit}"
+            : decimal.Round(limit, 2) != limit ? "Enter pounds and pence, such as 12.50"
+            : null;
+        if (_limitProblem is not null) return;
+        var (wanted, now) = (_limit!.Value, _budget!.NextLimit ?? _budget.Limit);
+        if (wanted == now)
+        {
+            Toasts.Add("That’s already the budget");
+            return;
+        }
+        var sure = wanted > now
+            ? await SureAsync($"Raise the budget to {Money.Show(wanted)}?",
+                $"Checks and searches can cost up to {Money.Show(wanted)} a month, instead of {Money.Show(now)}. This starts after a minute.", "Raise budget")
+            : await SureAsync($"Lower the budget to {Money.Show(wanted)}?",
+                _budget.Spent >= wanted
+                    ? $"{Money.Show(_budget.Spent)} is already spent this month, so checks that cost money stop at once until {Day(_budget.ResetsOn)}."
+                    : $"Checks that cost money stop for the rest of the month once {Money.Show(wanted)} is spent.", "Lower budget");
+        if (sure) await ChangeAsync(() => Budgets.SetAsync(wanted), $"Budget changed to {Money.Show(wanted)}");
+    }
+
+    private async Task<bool> SureAsync(string title, string text, string action)
+    {
+        var dialog = await Dialogs.ShowAsync<ConfirmDialog>(
+            title,
+            new DialogParameters { [nameof(ConfirmDialog.Text)] = text, [nameof(ConfirmDialog.Action)] = action },
+            new DialogOptions { CloseOnEscapeKey = true });
+        return await dialog.Result is { Canceled: false };
+    }
+
+    private async Task PauseAsync()
+    {
+        var (pause, typed) = (!_budget!.Paused, _limit);
+        var sure = pause
+            ? await SureAsync("Pause paid checks?", $"Nobody’s products are checked{Names} until you resume, so people could miss a price reaching their target.", "Pause checks")
+            : await SureAsync("Resume paid checks?", $"Checks and searches can cost money again, up to {Money.Show(_budget.Limit)} a month.", "Resume checks");
+        if (!sure) return;
+        await ChangeAsync(() => Budgets.PauseAsync(pause), pause ? "Paid checks paused" : "Paid checks resumed");
+        // They may be part way through changing the budget.
+        _limit = typed;
+    }
+
+    private async Task ChangeAsync(Func<Task<BudgetChanged?>> change, string done)
+    {
+        // Pressing twice quickly should only ask once.
+        if (_busy) return;
+        _busy = true;
+        var changed = await change();
+        _busy = false;
+        if (changed is null)
+        {
+            _problem = "Pounce couldn’t save that. Check your connection, then try again.";
+            return;
+        }
+        await LoadAsync();
+        if (changed.UndoId is { } id) UndoToast.Show(Toasts, this, done, () => UndoAsync(id));
+        else Toasts.Add("Nothing needed changing");
+    }
+
+    private async Task UndoAsync(Guid id)
+    {
+        var undone = await Budgets.UndoAsync(id);
+        // They may have moved to another page, where this one can't show anything.
+        if (undone is not true) Toasts.Add(undone is false ? "It’s too late to undo that. Change the budget again instead" : "Pounce couldn’t undo that. Check the budget, then change it again if you need to");
+        else Toasts.Add("Undone");
+        if (!Navigation.Uri.Contains("/budget", StringComparison.OrdinalIgnoreCase)) return;
+        await LoadAsync();
+        StateHasChanged();
+        // The Undo button has gone, so give the keyboard somewhere to be.
+        if (_pause is not null) await _pause.FocusAsync();
+    }
+
+    private static string Requests(SourceRequests source) =>
+        source.Most is { } most ? $"{source.Used:N0} of {most:N0} requests used" : $"{source.Used:N0} requests used";
+
+    private static string Free(SourceRequests source) =>
+        source.Free > source.Used ? $"{source.Free - source.Used:N0} free ones left." : "No free ones left.";
+
+    private static string Describe(BudgetChange change)
+    {
+        var limit = change.NewLimit == change.OldLimit ? null
+            : $"{(change.NewLimit > change.OldLimit ? "raised" : "lowered")} from {Money.Show(change.OldLimit)} to {Money.Show(change.NewLimit)}";
+        var what = limit is not null ? $"Budget {limit}" : change.IsPaused ? "Paid checks paused" : "Paid checks resumed";
+        return change.IsUndo ? $"{what} by Undo" : what;
+    }
+
+    private static string Day(DateOnly day) => day.ToString("d MMMM", CultureInfo.InvariantCulture);
+}

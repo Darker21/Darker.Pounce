@@ -7,7 +7,7 @@ namespace Pounce.Web.Alerts;
 public sealed record AlertList(int Unread, IReadOnlyList<AlertSummary> Latest);
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlertType>))]
-public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing }
+public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing, BudgetNearlyUsedUp, BudgetUsedUp }
 
 /// <summary>SourceFailing means no other check there has worked lately. NobodyToTell means they've been told or it's working again.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<Forwarding>))]
