@@ -1,7 +1,7 @@
 namespace Pounce.Core.Data;
 
-/// <summary>SourceBroken, ChecksFailing and the budget ones are only for Owners. ProductFailing is what an Owner passes on to the people affected.</summary>
-public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing, BudgetNearlyUsedUp, BudgetUsedUp }
+/// <summary>Only Owners get SourceBroken, ChecksFailing, and the ones about the budget and requests. ProductFailing is what an Owner passes on to the people affected.</summary>
+public enum AlertType { TargetPrice, ListingGone, SourceBroken, ChecksFailing, ProductFailing, BudgetNearlyUsedUp, BudgetUsedUp, RequestsNearlyUsedUp, RequestsUsedUp }
 
 /// <summary>Something one person should know. Always filter on <see cref="OwnerId"/>.</summary>
 public sealed class Alert

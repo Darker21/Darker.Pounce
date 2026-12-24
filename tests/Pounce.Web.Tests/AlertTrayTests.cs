@@ -112,9 +112,11 @@ public class AlertTrayTests : WebTest
     [Theory]
     [InlineData(AlertType.BudgetNearlyUsedUp, "The budget is nearly used up", "At least 80% of the month’s budget is spent.")]
     [InlineData(AlertType.BudgetUsedUp, "The budget is used up", "have stopped until next month, or until an Owner raises the budget.")]
+    [InlineData(AlertType.RequestsNearlyUsedUp, "Daily Amazon checks have stopped", "80% of the month’s requests are used, and the rest are kept for searches.")]
+    [InlineData(AlertType.RequestsUsedUp, "Amazon searches have stopped too", "All of the month’s requests are used.")]
     public void Budget_alert_says_what_happens_and_opens_the_budget_page(AlertType type, string title, string text)
     {
-        var alert = new AlertSummary(Guid.NewGuid(), type, null, null, "", null, false, 0, Today, Read: false);
+        var alert = new AlertSummary(Guid.NewGuid(), type, null, null, "Amazon", null, false, 0, Today, Read: false);
         Alerts.Answer = new(1, [alert]);
         var layout = Show();
         var tray = Open(layout);
