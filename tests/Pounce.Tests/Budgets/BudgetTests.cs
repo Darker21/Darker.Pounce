@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pounce.Api.Alerts;
 using Pounce.Api.Budgets;
 using Pounce.Api.Products;
 using Pounce.Core.Data;
@@ -268,6 +269,101 @@ public abstract class BudgetTests(ApiFactory factory, TestDatabase database) : I
         // Every old value is the starting one or something another change set, and none was used twice.
         Assert.Equal(8, changes.Select(c => c.OldLimitGbp).Distinct().Count());
         Assert.Single(changes, c => c.OldLimitGbp == 10);
+    }
+
+    [Fact]
+    public async Task Owners_are_told_once_at_80_percent_and_once_when_it_runs_out()
+    {
+        // Two free requests, then £7 of the £10.
+        for (var i = 0; i < 9; i++) await CheckAsync();
+        Assert.Empty(await AlertsAsync());
+
+        await CheckAsync();
+        Assert.Equal([AlertType.BudgetNearlyUsedUp], await AlertsAsync());
+        await CheckAsync();
+        Assert.Equal([AlertType.BudgetNearlyUsedUp], await AlertsAsync());
+
+        await SpendAllAsync();
+        await CheckAsync();
+        Assert.Equal([AlertType.BudgetNearlyUsedUp, AlertType.BudgetUsedUp], await AlertsAsync());
+        // Refused requests still don't count.
+        Assert.Equal(12, (await ShowAsync()).Sources.Single(source => source.Name == "paid").Used);
+    }
+
+    [Fact]
+    public async Task Owners_are_told_again_next_month()
+    {
+        await SpendAllAsync();
+        _clock.Now = _clock.Now.AddDays(1);
+        await SpendAllAsync();
+
+        Assert.Equal(
+            [AlertType.BudgetNearlyUsedUp, AlertType.BudgetUsedUp, AlertType.BudgetNearlyUsedUp, AlertType.BudgetUsedUp], await AlertsAsync());
+    }
+
+    [Fact]
+    public async Task Owners_are_told_again_after_the_limit_changes_but_not_while_a_raise_waits()
+    {
+        await SpendAllAsync();
+        _clock.Now = _clock.Now.AddMinutes(1);
+        await SetAsync(20);
+        _clock.Now = _clock.Now.AddSeconds(30);
+        await CheckAsync();
+        Assert.Equal(2, (await AlertsAsync()).Count);
+
+        _clock.Now = _clock.Now.AddSeconds(30);
+        await SpendAllAsync();
+        Assert.Equal([AlertType.BudgetNearlyUsedUp, AlertType.BudgetUsedUp], (await AlertsAsync()).Skip(2));
+
+        _clock.Now = _clock.Now.AddMinutes(1);
+        await PauseAsync(true);
+        await PauseAsync(false);
+        await CheckAsync();
+        Assert.Equal(4, (await AlertsAsync()).Count);
+
+        await SetAsync(5);
+        await CheckAsync();
+        await CheckAsync();
+        Assert.Equal([AlertType.BudgetUsedUp], (await AlertsAsync()).Skip(4));
+    }
+
+    [Fact]
+    public async Task Budget_of_nothing_is_not_news()
+    {
+        await SetAsync(0);
+        await SpendAllAsync();
+
+        Assert.Empty(await AlertsAsync());
+    }
+
+    [Fact]
+    public async Task Requests_at_the_same_time_only_tell_owners_once()
+    {
+        for (var i = 0; i < 9; i++) await CheckAsync();
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => CheckAsync()));
+
+        Assert.Equal([AlertType.BudgetNearlyUsedUp, AlertType.BudgetUsedUp], await AlertsAsync());
+    }
+
+    [Fact]
+    public async Task Only_owners_see_the_alert()
+    {
+        await SpendAllAsync();
+        using var owner = Client();
+        using var admin = Client("person-2", "Admin");
+
+        var alerts = (await owner.GetFromJsonAsync<AlertList>("/api/alerts", Stop))!;
+        Assert.Equal((2, AlertType.BudgetUsedUp, null, ""), (alerts.Unread, alerts.Latest[0].Type, alerts.Latest[0].WatchId, alerts.Latest[0].Shop));
+        Assert.Empty((await admin.GetFromJsonAsync<AlertList>("/api/alerts", Stop))!.Latest);
+    }
+
+    private async Task<List<AlertType>> AlertsAsync()
+    {
+        await using var connected = await database.ConnectAsync(Stop);
+        var alerts = await connected.Alerts.OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Type).ToListAsync(Stop);
+        Assert.All(alerts, alert => Assert.Equal((null, null, null), (alert.OwnerId, alert.WatchId, alert.Source)));
+        return [.. alerts.Select(alert => alert.Type)];
     }
 
     private Task<PriceResult> CheckAsync(string source = "paid") => Sources().GetPriceAsync(source, Kettle, Stop);

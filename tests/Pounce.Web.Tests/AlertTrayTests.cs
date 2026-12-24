@@ -109,6 +109,24 @@ public class AlertTrayTests : WebTest
         Assert.Contains(expected, item.TextContent);
     }
 
+    [Theory]
+    [InlineData(AlertType.BudgetNearlyUsedUp, "The budget is nearly used up", "At least 80% of the month’s budget is spent.")]
+    [InlineData(AlertType.BudgetUsedUp, "The budget is used up", "have stopped until next month, or until an Owner raises the budget.")]
+    public void Budget_alert_says_what_happens_and_opens_the_budget_page(AlertType type, string title, string text)
+    {
+        var alert = new AlertSummary(Guid.NewGuid(), type, null, null, "", null, false, 0, Today, Read: false);
+        Alerts.Answer = new(1, [alert]);
+        var layout = Show();
+        var tray = Open(layout);
+
+        var item = tray.WaitForElement("a[href=budget]");
+        Assert.Contains(title, item.TextContent);
+        Assert.Contains(text, item.TextContent);
+        item.Click();
+
+        layout.WaitForAssertion(() => Assert.Contains($"read {alert.Id}", Alerts.Calls));
+    }
+
     [Fact]
     public void Broken_source_is_named_by_its_shop_and_opens_nothing()
     {

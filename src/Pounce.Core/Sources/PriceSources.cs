@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Pounce.Core.Alerts;
 using Pounce.Core.Data;
 
 namespace Pounce.Core.Sources;
@@ -116,6 +117,8 @@ public sealed class PriceSources : IPriceSources
         // DSQL refuses writes that clash, sometimes only at the end, so the whole transaction is tried again.
         return await database.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
+            // An alert from an attempt that failed would otherwise be saved twice.
+            database.ChangeTracker.Clear();
             await using var transaction = await database.Database.BeginTransactionAsync(token);
             var budget = await Budget.ReadAsync(database, token);
             if (budget.Paused && source.CostPerRequest != 0)
@@ -136,19 +139,48 @@ public sealed class PriceSources : IPriceSources
                 _logger.LogWarning("{Source} has used its requests for this billing period", source.Key);
                 return Reservation.UsedUp;
             }
-            if (source.CostPerRequest != 0 && made[0] > source.FreeRequests && await database.Database.ExecuteSqlAsync($"""
+            if (source.CostPerRequest == 0 || made[0] <= source.FreeRequests)
+            {
+                await transaction.CommitAsync(token);
+                return Reservation.Made;
+            }
+            var spent = await database.Database.SqlQuery<decimal>($"""
                 INSERT INTO pounce.budget_usage AS u (scope, month, spent_gbp)
                 SELECT {BudgetUsage.Total}, {month}, {source.CostPerRequest} WHERE {source.CostPerRequest} <= {limitGbp}
                 ON CONFLICT (scope, month) DO UPDATE SET spent_gbp = u.spent_gbp + {source.CostPerRequest}
                 WHERE u.spent_gbp + {source.CostPerRequest} <= {limitGbp}
-                """, token) == 0)
+                RETURNING u.spent_gbp AS "Value"
+                """).ToListAsync(token);
+            if (spent.Count == 0)
             {
                 _logger.LogWarning("{Source} wasn't asked, because this month's budget is used up", source.Key);
+                // This undoes the count above, so the alert needs its own transaction.
+                await transaction.RollbackAsync(token);
+                await TellOwnersItIsUsedUpAsync(database, budget, month, source.CostPerRequest, now, token);
                 return Reservation.UsedUp;
+            }
+            if (await BudgetRule.ApplyAsync(database, budget, spent[0], source.CostPerRequest, now, token) is { } alert)
+            {
+                database.Add(alert);
+                await database.SaveChangesAsync(token);
             }
             await transaction.CommitAsync(token);
             return Reservation.Made;
         }, cancellationToken);
+    }
+
+    private static async Task TellOwnersItIsUsedUpAsync(
+        PounceContext database, Budget budget, DateOnly month, decimal cost, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        var spent = await database.Database.SqlQuery<decimal>($"""
+            SELECT spent_gbp AS "Value" FROM pounce.budget_usage WHERE scope = {BudgetUsage.Total} AND month = {month} FOR UPDATE
+            """).ToListAsync(cancellationToken);
+        // Nothing spent means the budget was set too low for even one request, which an Owner already knows.
+        if (spent.Count == 0 || await BudgetRule.ApplyAsync(database, budget, spent[0], cost, now, cancellationToken) is not { } alert) return;
+        database.Add(alert);
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>When the billing period a day falls in started, and when the next one does.</summary>

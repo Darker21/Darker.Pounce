@@ -267,6 +267,7 @@ Each product shows its best price, how that differs from the check before, and o
 | Below target | The best price is at or below the target |
 | Waiting | It isn't, or there's no price yet |
 | Checks delayed | No shop has given a price for a day and a half. It could be a limit or a failure, because the reason isn't stored yet |
+| Checks paused | An Owner has paused paid checks, and at least one of the product's shops needs them |
 | No longer found | Every shop has lost it |
 | Expired | It has reached its expiry date, whatever its last price was |
 
@@ -365,7 +366,7 @@ Owners change the total limit on the Budget page, from £0 to £100. Each source
 - **Lowering a limit:** it applies at once.
 - **Pausing:** every check and search stops at any source that can cost money, including its free requests. One already under way may still finish. Once resumed, each listing is checked at its usual time.
 
-The Owner gets an alert at 80% and at 100%. Other users see only that paid checks are paused and when they resume.
+Owners get an alert under the bell once 80% is spent, and another when there's too little left for the next request. Each is sent once a month, and again if the limit has changed since. Other people see only that checks are paused or delayed.
 
 ### Protecting price quality
 
@@ -618,7 +619,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 - [x] Build the Budget page: summary, edit, pause and history. Move the limit from code to the `Budget` table
 - [x] Add undo for budget changes
-- [ ] Alert Owners at 80% and 100% of the budget
+- [x] Alert Owners at 80% and 100% of the budget
 - [ ] Purge watches 30 days after they were stopped
 
 **Done when** the Owner can change a budget and undo it from the site.
