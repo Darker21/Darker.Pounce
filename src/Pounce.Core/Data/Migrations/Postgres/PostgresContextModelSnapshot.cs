@@ -85,6 +85,84 @@ namespace Pounce.Core.Data.Migrations.Postgres
                     b.ToTable("alert", "pounce");
                 });
 
+            modelBuilder.Entity("Pounce.Core.Data.Budget", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
+
+                    b.Property<decimal>("LimitGbp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("limit_gbp");
+
+                    b.Property<DateTimeOffset?>("LimitStartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("limit_starts_at");
+
+                    b.Property<bool>("Paused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("paused");
+
+                    b.Property<decimal?>("PreviousLimitGbp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("previous_limit_gbp");
+
+                    b.HasKey("Scope")
+                        .HasName("pk_budget");
+
+                    b.ToTable("budget", "pounce");
+                });
+
+            modelBuilder.Entity("Pounce.Core.Data.BudgetChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<Guid>("ChangedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by");
+
+                    b.Property<bool>("IsPaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_paused");
+
+                    b.Property<decimal>("NewLimitGbp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("new_limit_gbp");
+
+                    b.Property<decimal>("OldLimitGbp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("old_limit_gbp");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
+
+                    b.Property<Guid?>("UndoOf")
+                        .HasColumnType("uuid")
+                        .HasColumnName("undo_of");
+
+                    b.Property<bool>("WasPaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("was_paused");
+
+                    b.HasKey("Id")
+                        .HasName("pk_budget_change");
+
+                    b.ToTable("budget_change", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.BudgetUsage", b =>
                 {
                     b.Property<string>("Scope")

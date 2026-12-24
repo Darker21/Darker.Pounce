@@ -22,7 +22,7 @@ public sealed record DayPrice(DateOnly Day, decimal Amount, bool IncludesDeliver
 public sealed record ShopPrice(string Shop, string Reference, BestPrice? Price, DateTimeOffset? CheckedAt, bool NoLongerFound, Uri? Address = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<WatchStatus>))]
-public enum WatchStatus { Waiting, BelowTarget, ChecksDelayed, NoLongerFound, Expired }
+public enum WatchStatus { Waiting, BelowTarget, ChecksDelayed, ChecksPaused, NoLongerFound, Expired }
 
 public interface IProductWatches
 {

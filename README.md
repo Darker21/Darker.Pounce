@@ -43,7 +43,7 @@ These are designs, not working pages. The products and prices are examples.
 | 3. Price checking | In progress |
 | 4. Adding and managing watches | Done |
 | 5. Alerts | Done |
-| 6. Budgets and undo | Planned |
+| 6. Budgets and undo | In progress |
 | 7. Own domain name | Planned |
 
 The [work plan](docs/design.md#work-plan) lists the tasks in each one.

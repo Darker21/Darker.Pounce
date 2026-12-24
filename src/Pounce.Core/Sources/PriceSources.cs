@@ -13,6 +13,9 @@ public interface IPriceSources
     /// <summary>The keys of the sources that can look for products.</summary>
     IReadOnlyCollection<string> Searchable { get; }
 
+    /// <summary>The sources that can cost money. Pausing stops these completely, including their free requests.</summary>
+    IReadOnlyCollection<IPriceSource> Paid { get; }
+
     Task<PriceResult> GetPriceAsync(string source, ListingRef listing, CancellationToken cancellationToken);
 
     /// <returns>What it found, or what to tell the person if it couldn't look.</returns>
@@ -28,9 +31,6 @@ public sealed class PriceSources : IPriceSources
     /// <summary>Checks stop here, so the rest of a source's monthly limit is kept for searches.</summary>
     private const int PercentForChecks = 80;
 
-    /// <summary>The most all sources can cost together in a calendar month, in pounds.</summary>
-    private const decimal MonthlyBudget = 10;
-
     private readonly Dictionary<string, IPriceSource> _sources;
     private readonly IPounceDatabase _databases;
     private readonly TimeProvider _clock;
@@ -45,10 +45,12 @@ public sealed class PriceSources : IPriceSources
         _logger = logger;
         Readable = [.. _sources.Values.OfType<IPriceReader>().Select(source => source.Key)];
         Searchable = [.. _sources.Values.OfType<IProductSearch>().Select(source => source.Key)];
+        Paid = [.. _sources.Values.Where(source => source.CostPerRequest != 0)];
     }
 
     public IReadOnlyCollection<string> Readable { get; }
     public IReadOnlyCollection<string> Searchable { get; }
+    public IReadOnlyCollection<IPriceSource> Paid { get; }
 
     public Uri? AddressOf(string source, ListingRef listing) => _sources.GetValueOrDefault(source)?.AddressOf(listing);
 
@@ -60,7 +62,7 @@ public sealed class PriceSources : IPriceSources
         try
         {
             // If the count or the budget can't be read, this throws and the request isn't made.
-            if (!await ReserveAsync(reader, PercentForChecks, cancellationToken)) return new PriceResult.RateLimited();
+            if (await ReserveAsync(reader, PercentForChecks, cancellationToken) != Reservation.Made) return new PriceResult.RateLimited();
             return await reader.GetPriceAsync(listing, cancellationToken);
         }
         catch (Exception problem) when (!cancellationToken.IsCancellationRequested)
@@ -79,7 +81,11 @@ public sealed class PriceSources : IPriceSources
 
         try
         {
-            if (!await ReserveAsync(search, 100, cancellationToken)) return ([], "Pounce has no searches left for this shop this month");
+            switch (await ReserveAsync(search, 100, cancellationToken))
+            {
+                case Reservation.Paused: return ([], "An Owner has paused searches for this shop");
+                case Reservation.UsedUp: return ([], "Pounce has no searches left for this shop this month");
+            }
             return (await search.SearchAsync(query, shop, cancellationToken), null);
         }
         catch (Exception problem) when (!cancellationToken.IsCancellationRequested)
@@ -90,15 +96,18 @@ public sealed class PriceSources : IPriceSources
         }
     }
 
+    private enum Reservation { Made, UsedUp, Paused }
+
     /// <summary>
     /// Counts a request and its cost before it's made. Both are saved together or not at all, and each is checked and
     /// changed in one statement, so requests at the same time can't pass either limit.
     /// </summary>
-    private async Task<bool> ReserveAsync(IPriceSource source, int percent, CancellationToken cancellationToken)
+    private async Task<Reservation> ReserveAsync(IPriceSource source, int percent, CancellationToken cancellationToken)
     {
-        if (source is { MonthlyRequests: null, CostPerRequest: 0 }) return true;
+        if (source is { MonthlyRequests: null, CostPerRequest: 0 }) return Reservation.Made;
 
-        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var now = _clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
         var period = PeriodStart(today, source.BillingDay);
         // The budget covers sources with different billing days, so it keeps to calendar months.
         var month = new DateOnly(today.Year, today.Month, 1);
@@ -108,6 +117,13 @@ public sealed class PriceSources : IPriceSources
         return await database.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
             await using var transaction = await database.Database.BeginTransactionAsync(token);
+            var budget = await Budget.ReadAsync(database, token);
+            if (budget.Paused && source.CostPerRequest != 0)
+            {
+                _logger.LogInformation("{Source} wasn't asked, because paid checks are paused", source.Key);
+                return Reservation.Paused;
+            }
+            var limitGbp = budget.LimitAt(now);
             // Returns nothing once the limit is reached.
             var made = await database.Database.SqlQuery<int>($"""
                 INSERT INTO pounce.source_usage AS u (source, period_start, requests)
@@ -118,21 +134,29 @@ public sealed class PriceSources : IPriceSources
             if (made.Count == 0)
             {
                 _logger.LogWarning("{Source} has used its requests for this billing period", source.Key);
-                return false;
+                return Reservation.UsedUp;
             }
             if (source.CostPerRequest != 0 && made[0] > source.FreeRequests && await database.Database.ExecuteSqlAsync($"""
                 INSERT INTO pounce.budget_usage AS u (scope, month, spent_gbp)
-                SELECT {BudgetUsage.Total}, {month}, {source.CostPerRequest} WHERE {source.CostPerRequest} <= {MonthlyBudget}
+                SELECT {BudgetUsage.Total}, {month}, {source.CostPerRequest} WHERE {source.CostPerRequest} <= {limitGbp}
                 ON CONFLICT (scope, month) DO UPDATE SET spent_gbp = u.spent_gbp + {source.CostPerRequest}
-                WHERE u.spent_gbp + {source.CostPerRequest} <= {MonthlyBudget}
+                WHERE u.spent_gbp + {source.CostPerRequest} <= {limitGbp}
                 """, token) == 0)
             {
                 _logger.LogWarning("{Source} wasn't asked, because this month's budget is used up", source.Key);
-                return false;
+                return Reservation.UsedUp;
             }
             await transaction.CommitAsync(token);
-            return true;
+            return Reservation.Made;
         }, cancellationToken);
+    }
+
+    /// <summary>When the billing period a day falls in started, and when the next one does.</summary>
+    public static (DateOnly Start, DateOnly Next) Period(DateOnly today, int billingDay)
+    {
+        var start = PeriodStart(today, billingDay);
+        var next = start.AddMonths(1);
+        return (start, new DateOnly(next.Year, next.Month, Math.Min(billingDay, DateTime.DaysInMonth(next.Year, next.Month))));
     }
 
     internal static DateOnly PeriodStart(DateOnly today, int billingDay)

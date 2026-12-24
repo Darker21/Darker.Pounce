@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pounce.Core.Data;
 using Pounce.Core.Prices;
+using Pounce.Core.Sources;
 using Pounce.Core.Users;
 
 namespace Pounce.Api.Products;
@@ -21,6 +22,9 @@ public enum WatchStatus
     /// <summary>No shop has given a price lately. It could be a limit or a failure, because the reason isn't stored.</summary>
     ChecksDelayed,
 
+    /// <summary>An Owner has paused paid checks, and this product needs them.</summary>
+    ChecksPaused,
+
     NoLongerFound,
 
     /// <summary>It isn't checked until it's renewed.</summary>
@@ -32,14 +36,19 @@ public static class ListProductWatches
     public static void MapListProductWatches(this IEndpointRouteBuilder app) => app.MapGet("/api/product-watches", ListAsync);
 
     private static async Task<IResult> ListAsync(
-        ICurrentUser user, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
+        ICurrentUser user, IPriceSources sources, IPounceDatabase databases, TimeProvider clock, CancellationToken cancellationToken)
     {
         await using var database = await databases.ConnectAsync(cancellationToken);
         // Two are enough to show what changed.
         var rows = await Rows(database, user, prices: 2).ToListAsync(cancellationToken);
+        var paused = await PausedAsync(database, sources, cancellationToken);
         var now = clock.GetUtcNow();
-        return Results.Ok(rows.GroupBy(row => row.Watch.Id).Select(watch => Summarise([.. watch], now)).OrderBy(watch => watch.Name));
+        return Results.Ok(rows.GroupBy(row => row.Watch.Id).Select(watch => Summarise([.. watch], paused, now)).OrderBy(watch => watch.Name));
     }
+
+    /// <returns>The keys of the sources that aren't being checked.</returns>
+    internal static async Task<HashSet<string>> PausedAsync(PounceContext database, IPriceSources sources, CancellationToken cancellationToken) =>
+        (await Budget.ReadAsync(database, cancellationToken)).Paused ? [.. sources.Paid.Select(source => source.Key)] : [];
 
     /// <summary>Everything this person is watching, with one row for each listing.</summary>
     /// <param name="prices">The most prices to read for each listing.</param>
@@ -68,7 +77,7 @@ public static class ListProductWatches
         public bool IsLost(DateTimeOffset now) => Watch.ExpiresAt > now && now - Later(NotFoundSince, Since) >= Listing.MissesAllowed;
     }
 
-    internal static WatchSummary Summarise(List<Row> listings, DateTimeOffset now)
+    internal static WatchSummary Summarise(List<Row> listings, HashSet<string> paused, DateTimeOffset now)
     {
         var watch = listings[0].Watch;
         var priced = listings.Where(listing => listing.Prices.Count > 0).ToList();
@@ -81,8 +90,10 @@ public static class ListProductWatches
 
         var status =
             watch.ExpiresAt <= now ? WatchStatus.Expired
-            : current.Count > 0 ? price!.Amount <= watch.TargetPrice ? WatchStatus.BelowTarget : WatchStatus.Waiting
-            : listings.All(listing => listing.IsLost(now)) ? WatchStatus.NoLongerFound
+            : current.Count > 0 && price!.Amount <= watch.TargetPrice ? WatchStatus.BelowTarget
+            : current.Count == 0 && listings.All(listing => listing.IsLost(now)) ? WatchStatus.NoLongerFound
+            : listings.Exists(listing => paused.Contains(listing.Shop.Source)) ? WatchStatus.ChecksPaused
+            : current.Count > 0 ? WatchStatus.Waiting
             : now - listings[0].Since >= PricePoint.Lasts ? WatchStatus.ChecksDelayed
             : WatchStatus.Waiting;
         return new WatchSummary(

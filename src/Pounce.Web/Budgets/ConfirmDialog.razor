@@ -1,0 +1,24 @@
+@* Asks first, because the budget affects money and everyone's checks. *@
+<MudDialog Class="pounce-dialog">
+    <TitleContent>
+        <MudText Typo="Typo.h3" HtmlTag="h2">@Dialog.Title</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText>@Text</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" Color="Color.Secondary" DropShadow="false" OnClick="Dialog.Cancel">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="() => Dialog.Close()">@Action</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Action { get; set; } = "";
+}

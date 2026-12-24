@@ -211,15 +211,14 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `WatchPause` | `OwnerId`, watch, paused at, resumed at | One row each time an expired watch is renewed |
 | `WatchRequest` | `OwnerId`, request ID, created at | Unique on `OwnerId` and request ID. Stops a request sent twice from being saved twice |
 | `PricePoint` | Listing, time, price, currency, delivery, stock, condition, seller | Blank delivery or stock means unknown |
-| `Budget` | Scope, monthly limit, limit starts at, previous limit, warning level, paused | Added with the Budget page in milestone 6 |
+| `Budget` | Scope, monthly limit, limit starts at, previous limit, paused | Unique on scope. There's no row until an Owner first changes something, and the limit is £10 until then |
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
-| `BudgetChange` | Who, when, old value, new value | Includes undos |
+| `BudgetChange` | Scope, who, when, old and new limit, whether it was and is paused, the change it undid | Kept for good. Undo uses it too |
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
 | `WatchDestination` | `OwnerId`, watch, destination | Only used when `ProductWatch.OwnDestinations` is true. Then no rows means only the bell |
 | `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, when it was routed to destinations, when an Owner passed it on, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
-| `UndoAction` | User, action, previous state, expires at, used at |  |
 
 Pack size sits on `WatchListing`, so one person’s correction can’t change someone else’s prices.
 
@@ -356,7 +355,7 @@ Make the paid request only after the transaction has committed. On DSQL, two res
 
 A source doesn't need a budget of its own, because its monthly request limit already caps what it can cost. Every paid source should therefore have one.
 
-Until milestone 6, the £10 limit and each source's costs and free requests are set in code. The `Budget` table, pausing by hand, and the rules below for raising and lowering a limit arrive with the Budget page.
+Owners change the total limit on the Budget page, from £0 to £100. Each source's costs, free requests and request limit are set in code.
 
 - **Budget used up:** paid checks pause until the month resets or the limit is raised. Free sources carry on.
 - **Budget can’t be read:** no paid calls are made.
@@ -364,7 +363,7 @@ Until milestone 6, the £10 limit and each source's costs and free requests are 
 - **Currency:** costs are converted at a fixed rate set slightly high, and compared with real invoices monthly.
 - **Raising a limit:** the old limit applies for another 60 seconds, so the change can be undone before any of the extra is spent.
 - **Lowering a limit:** it applies at once.
-- **Pausing:** no new paid request starts. One already under way may still finish.
+- **Pausing:** every check and search stops at any source that can cost money, including its free requests. One already under way may still finish. Once resumed, each listing is checked at its usual time.
 
 The Owner gets an alert at 80% and at 100%. Other users see only that paid checks are paused and when they resume.
 
@@ -468,11 +467,11 @@ There are three roles, held as Cognito groups and enforced in the API. Hiding a 
 
 Every destructive action shows a toast with an Undo button, even after the user has clicked “Confirm”.
 
-Stopping a watch is simpler than the steps below. The watch records when it was stopped, so it needs no `UndoAction`, and has its own undo address.
+There's no shared table for undo, because each action already saves what it needs. A stopped watch and a disconnected channel record when it happened, and a budget change keeps the old value. Each has its own undo address, which works like this:
 
-1. The change is applied immediately, and the API saves the previous state as an `UndoAction`.
+1. The change is applied immediately, and what it replaced is kept.
 2. The toast shows for 10 seconds and stays open while the mouse or keyboard focus is on it.
-3. Undo calls `POST /undo/{undoId}`, which the API accepts for 60 seconds.
+3. Undo calls that action's own address, which the API accepts for 60 seconds.
 
 - Deleted records are hidden, and will be purged after 30 days once that's built in milestone 6. Adding the same product again replaces the stopped watch, with the new settings and a fresh price history.
 - Only the person who made the change can undo it, and their permissions are checked again.
@@ -485,7 +484,7 @@ Confirmation dialogs are kept for changes that affect money, other people or man
 
 ## API
 
-Names are provisional. Every endpoint needs a signed-in user, and destructive ones return an `undoId`, except stopping a watch.
+Names are provisional. Every endpoint needs a signed-in user, and destructive ones can be undone: a budget change returns an `undoId`, and the others use the ID of what was changed.
 
 | Endpoint | Role | Purpose |
 | --- | --- | --- |
@@ -510,10 +509,10 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `GET /alerts` | Member | The user's latest alerts and unread count |
 | `POST /alerts/{id}/read`, `POST /alerts/read-all` | Member | Mark one or all of the user's alerts as read |
 | `POST /alerts/{id}/forward` | Owner | Tell the people whose products are failing. Refused while the source itself looks broken |
-| `GET /budgets`, `GET /budgets/history` | Owner | Limits, spend and past changes |
-| `PUT /budgets/{scope}` | Owner | Change a limit or warning level |
-| `POST /budgets/pause` | Owner | Pause or resume paid checks |
-| `POST /undo/{undoId}` | Member | Reverse a recent change |
+| `GET /budget` | Owner | Limit, spend, requests at each paid source and past changes |
+| `PUT /budget` | Owner | Change the limit |
+| `POST /budget/pause` | Owner | Pause or resume paid checks |
+| `POST /budget/changes/{id}/undo` | Owner | Undo a budget change made in the last 60 seconds |
 
 The add request carries a list even for one product:
 
@@ -617,8 +616,9 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 ### 6. Budgets and undo
 
-- [ ] Build the Budget page: summary, edit, pause and history. Move the limit from code to the `Budget` table
-- [ ] Add the shared undo table and endpoint, with undo for budget changes
+- [x] Build the Budget page: summary, edit, pause and history. Move the limit from code to the `Budget` table
+- [x] Add undo for budget changes
+- [ ] Alert Owners at 80% and 100% of the budget
 - [ ] Purge watches 30 days after they were stopped
 
 **Done when** the Owner can change a budget and undo it from the site.

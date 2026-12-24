@@ -31,6 +31,7 @@ public static class ShowProductWatch
         var listings = await ListProductWatches.Rows(database, user, MostPrices, id).ToListAsync(cancellationToken);
         if (listings.Count == 0) return Results.NotFound();
 
+        var paused = await ListProductWatches.PausedAsync(database, sources, cancellationToken);
         var now = clock.GetUtcNow();
         var shops = listings
             .Select(listing => new ShopPrice(
@@ -38,7 +39,7 @@ public static class ShowProductWatch
                 listing.Prices.FirstOrDefault()?.CheckedAt, listing.IsLost(now),
                 sources.AddressOf(listing.Shop.Source, new ListingRef(new ShopRef(listing.Shop.ExternalId), listing.ExternalId))))
             .OrderBy(shop => shop.Price is null).ThenBy(shop => shop.Price?.Amount).ThenBy(shop => shop.Shop).ThenBy(shop => shop.Reference);
-        return Results.Ok(new WatchDetails(ListProductWatches.Summarise(listings, now), [.. History(listings)], [.. shops], listings[0].Watch.ExpiresAt));
+        return Results.Ok(new WatchDetails(ListProductWatches.Summarise(listings, paused, now), [.. History(listings)], [.. shops], listings[0].Watch.ExpiresAt));
     }
 
     private static IEnumerable<DayPrice> History(List<ListProductWatches.Row> listings) =>

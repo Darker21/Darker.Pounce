@@ -10,6 +10,7 @@ namespace Pounce.Core.Sources;
 public sealed class Canopy(HttpClient http, string apiKey) : IPriceReader, IProductSearch
 {
     public string Key => "canopy";
+    public string Name => "Canopy";
 
     /// <summary>Canopy is on pay as you go and may never stop by itself, so this caps its bill at $9 a month.</summary>
     public int? MonthlyRequests => 1000;

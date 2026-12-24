@@ -40,6 +40,8 @@ public abstract class TestDatabase : IPounceDatabase, IAsyncLifetime
         await database.ProductWatches.ExecuteDeleteAsync();
         await database.Users.ExecuteDeleteAsync();
         await database.BudgetUsage.ExecuteDeleteAsync();
+        await database.BudgetChanges.ExecuteDeleteAsync();
+        await database.Budgets.ExecuteDeleteAsync();
         await database.SourceUsage.ExecuteDeleteAsync();
         await database.PricePoints.ExecuteDeleteAsync();
         await database.Listings.ExecuteDeleteAsync();

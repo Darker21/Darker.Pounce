@@ -13,6 +13,8 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
     public DbSet<SourceUsage> SourceUsage => Set<SourceUsage>();
     public DbSet<BudgetUsage> BudgetUsage => Set<BudgetUsage>();
+    public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<BudgetChange> BudgetChanges => Set<BudgetChange>();
     public DbSet<User> Users => Set<User>();
     public DbSet<ProductWatch> ProductWatches => Set<ProductWatch>();
     public DbSet<WatchListing> WatchListings => Set<WatchListing>();
@@ -33,6 +35,17 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
             usage.HasKey(u => new { u.Scope, u.Month });
             // One request can cost less than a penny.
             usage.Property(u => u.SpentGbp).HasPrecision(12, 4);
+        });
+        modelBuilder.Entity<Budget>(budget =>
+        {
+            budget.HasKey(b => b.Scope);
+            budget.Property(b => b.LimitGbp).HasPrecision(12, 2);
+            budget.Property(b => b.PreviousLimitGbp).HasPrecision(12, 2);
+        });
+        modelBuilder.Entity<BudgetChange>(change =>
+        {
+            change.Property(c => c.OldLimitGbp).HasPrecision(12, 2);
+            change.Property(c => c.NewLimitGbp).HasPrecision(12, 2);
         });
         modelBuilder.Entity<Listing>(listing =>
         {
