@@ -11,8 +11,8 @@ public sealed class Canopy(HttpClient http, string apiKey) : IPriceReader, IProd
 {
     public string Key => "canopy";
 
-    /// <summary>The free plan stops here. Raise it only if pay as you go is turned on.</summary>
-    public int? MonthlyRequests => 100;
+    /// <summary>Canopy is on pay as you go and may never stop by itself, so this caps its bill at $9 a month.</summary>
+    public int? MonthlyRequests => 1000;
     public int FreeRequests => 100;
 
     /// <summary>One request is $0.01, so this is slightly high on purpose.</summary>

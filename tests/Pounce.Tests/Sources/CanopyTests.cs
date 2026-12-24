@@ -97,12 +97,13 @@ public class CanopyTests
         Assert.Equal(expected, new Canopy(new HttpClient(), "made-up-key").AddressOf(new(new(shop), "B0DKFMSMYK"))?.ToString());
 
     [Fact]
-    public void Free_plan_limit_stops_canopy_before_it_costs_anything()
+    public void Monthly_limit_caps_what_canopy_can_cost()
     {
         var canopy = new Canopy(new HttpClient(), "made-up-key");
 
         Assert.Equal("canopy", canopy.Key);
-        Assert.Equal((100, 100, 0.01m), (canopy.MonthlyRequests, canopy.FreeRequests, canopy.CostPerRequest));
+        Assert.Equal((1000, 100, 0.01m), (canopy.MonthlyRequests, canopy.FreeRequests, canopy.CostPerRequest));
+        Assert.Equal(9m, (canopy.MonthlyRequests - canopy.FreeRequests) * canopy.CostPerRequest);
     }
 
     [Fact]

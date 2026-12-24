@@ -173,7 +173,7 @@ Chosen on 18 December 2026 after the [source test](findings/price-sources.md).
 
 On 19 December 2026 the Owner decided to go ahead with Canopy only, and to look at sources for other shops later.
 
-Canopy's price is the cheapest new offer, including delivery. Used offers are ignored. If nobody is selling it new, the check fails rather than counting as "not found", because the product still exists. It stays within the free 100 requests a month until pay as you go is turned on, and it's left out when there's no key.
+Canopy's price is the cheapest new offer, including delivery. Used offers are ignored. If nobody is selling it new, the check fails rather than counting as "not found", because the product still exists. The Owner turned on pay as you go on 24 December 2026, so it can make 1,000 requests a month, costing at most $9, and it's left out when there's no key.
 
 Keys are kept in AWS Parameter Store, which is free, and in .NET user secrets locally.
 
@@ -330,7 +330,7 @@ The next check is set before the price is requested, so two rounds at once can't
 | Limit | Purpose | Suggested start |
 | --- | --- | --- |
 | Checks per listing | Stops one item being checked too often | Canopy 1 a day |
-| Requests per source | Protects free or quota-based sources | Canopy 100 a month on the free plan; 1,000 a month (about $9) if pay as you go is turned on |
+| Requests per source | Protects free or quota-based sources | Canopy 1,000 a month: 100 free, then at most $9 |
 | Money in total | Caps the bill | £10 a month |
 
 Scheduled checks may use at most 80% of a request limit, which keeps 20% free for searches. Searches can use the whole limit, so a lot of searching leaves fewer checks. “Check now” counts towards every limit and has a cooldown.
