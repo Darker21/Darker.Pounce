@@ -62,7 +62,7 @@ dotnet run --project src/Pounce.Api            # http://localhost:5100/api/healt
 dotnet run --project src/Pounce.PriceChecker   # one round of checks, then stops
 ```
 
-The price checker only asks Canopy for prices if it has a key. Each check uses one of 100 free requests a month:
+The price checker only asks Canopy for prices if it has a key. Each check uses one of 100 free requests a month, then costs $0.01. The live app doesn't count requests made locally, so its spending limits don't cover them:
 
 ```powershell
 dotnet user-secrets set "Canopy:ApiKey" "<key>" --project src/Pounce.PriceChecker
