@@ -1,0 +1,45 @@
+@* Adds a Discord channel from a webhook address the person made in Discord. *@
+@inject IAlertDestinations Destinations
+
+<form @onsubmit="AddAsync" class="mt-6">
+    <MudText Typo="Typo.h4" HtmlTag="h3" Class="mb-2">Use your own webhook</MudText>
+    <MudText Class="mb-4">In Discord, open the channel’s settings, choose Integrations, then Webhooks. Make one and copy its address. Pounce posts a message there to check it works.</MudText>
+    <MudTextField @bind-Value="_address" Label="Webhook address" Variant="Variant.Outlined" MaxLength="300" autocomplete="off" spellcheck="false"
+                  HelperText="It starts with https://discord.com/api/webhooks/" Error="_problem is not null" ErrorText="@_problem" Class="mb-2" />
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false">Add webhook</MudButton>
+    <div role="status">
+        @if (_added)
+        {
+            <MudText Class="mt-2" Color="Color.Success">Webhook added. Look for Pounce’s message in that channel, then name it above.</MudText>
+        }
+    </div>
+</form>
+
+@code {
+    private string _address = "";
+    private string? _problem;
+    private bool _busy, _added;
+
+    [Parameter]
+    public EventCallback Added { get; set; }
+
+    private async Task AddAsync()
+    {
+        // Pressing Enter twice would add the same channel twice.
+        if (_busy) return;
+        (_added, _problem) = (false, string.IsNullOrWhiteSpace(_address) ? "Paste a webhook address" : null);
+        if (_problem is not null) return;
+        _busy = true;
+        var result = await Destinations.PasteWebhookAsync(_address.Trim());
+        _busy = false;
+        _problem = result switch
+        {
+            ConnectResult.Connected => null,
+            ConnectResult.Refused => "Discord doesn’t recognise that address. Copy it from Discord again",
+            _ => "Pounce couldn’t check that address. Check your connection, then try again",
+        };
+        if (result != ConnectResult.Connected) return;
+        (_added, _address) = (true, "");
+        await Added.InvokeAsync();
+    }
+}

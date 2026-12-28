@@ -18,10 +18,14 @@ public sealed record ChangeDestinationRequest(string? Name, bool? IsDefault);
 
 /// <param name="Available">False until the Owner has set up Discord's app.</param>
 /// <param name="ConnectAddress">Where "Connect Discord" goes. The site adds its own state to it.</param>
-public sealed record DiscordConnection(bool Available, string? ConnectAddress);
+/// <param name="CanPaste">Whether webhook addresses can be saved. That doesn't need Discord's app.</param>
+public sealed record DiscordConnection(bool Available, string? ConnectAddress, bool CanPaste);
 
 /// <param name="Code">What Discord gave the browser after they picked a channel.</param>
 public sealed record ConnectDiscordRequest(string Code);
+
+/// <param name="Address">A webhook they made in Discord. It works like a password, so never log or return it.</param>
+public sealed record PasteWebhookRequest(string? Address);
 
 public static class AlertDestinations
 {
@@ -29,6 +33,7 @@ public static class AlertDestinations
     {
         app.MapGet("/api/alert-destinations", ListAsync);
         app.MapPost("/api/alert-destinations/discord", ConnectDiscordAsync);
+        app.MapPost("/api/alert-destinations/discord/webhook", PasteWebhookAsync);
         app.MapPut("/api/alert-destinations/{id:guid}", ChangeAsync);
         app.MapDelete("/api/alert-destinations/{id:guid}", DisconnectAsync);
         app.MapPost("/api/alert-destinations/{id:guid}/undo-disconnect", UndoAsync);
@@ -49,13 +54,9 @@ public static class AlertDestinations
         // Someone who hasn't saved anything yet gets email as soon as they do.
         if (!mine.Any(d => d.Type == ChannelType.Email)) list.Insert(0, new(null, nameof(ChannelType.Email), "Email", true));
         var app = services.GetService<DiscordApp>();
-        return new(list, new(app is not null, app?.ConnectAddress));
+        return new(list, new(app is not null, app?.ConnectAddress, services.GetService<Discord>() is not null));
     }
 
-    /// <summary>
-    /// Adds a channel beside any they already have. Only their first is a default, because another is probably for certain
-    /// products, and would otherwise get every alert.
-    /// </summary>
     private static async Task<IResult> ConnectDiscordAsync(
         ConnectDiscordRequest request, ICurrentUser user, IPounceDatabase databases, IServiceProvider services, TimeProvider clock,
         CancellationToken cancellationToken)
@@ -65,7 +66,29 @@ public static class AlertDestinations
         var discord = services.GetRequiredService<Discord>();
         if (await discord.ConnectAsync(app, request.Code, cancellationToken) is not { } webhook)
             return Results.Problem("Discord didn’t accept that. Try connecting again", statusCode: StatusCodes.Status400BadRequest);
+        return await AddChannelAsync(webhook, pasted: false, user, databases, services, clock, cancellationToken);
+    }
 
+    /// <summary>Posts to the channel before saving it, so a mistyped or deleted webhook is caught straight away.</summary>
+    private static async Task<IResult> PasteWebhookAsync(
+        PasteWebhookRequest request, ICurrentUser user, IPounceDatabase databases, IServiceProvider services, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (services.GetService<Discord>() is not { } discord) return Results.NotFound();
+        if (Discord.ReadPasted(request.Address) is not { } webhook
+            || !await discord.PostAsync(webhook, "This channel is now connected to Pounce. Price alerts can be posted here.", cancellationToken))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["address"] = ["Discord doesn’t recognise that address. Copy it again"] });
+        return await AddChannelAsync(webhook, pasted: true, user, databases, services, clock, cancellationToken);
+    }
+
+    /// <summary>
+    /// Adds a channel beside any they already have. Only their first is a default, because another is probably for certain
+    /// products, and would otherwise get every alert.
+    /// </summary>
+    private static async Task<IResult> AddChannelAsync(
+        string webhook, bool pasted, ICurrentUser user, IPounceDatabase databases, IServiceProvider services, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
         await using var database = await databases.ConnectAsync(cancellationToken);
         var now = clock.GetUtcNow();
         var owner = await People.AddAsync(database, user.LoginId, now, cancellationToken);
@@ -80,6 +103,7 @@ public static class AlertDestinations
             Type = ChannelType.Discord,
             Name = name,
             Settings = locked,
+            Pasted = pasted,
             IsDefault = names.Count == 0,
             CreatedAt = now,
         };

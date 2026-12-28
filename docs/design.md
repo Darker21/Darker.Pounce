@@ -216,7 +216,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `BudgetUsage` | Scope, month, spent | Unique on scope and month. Updated before each paid request. The only scope so far is the total |
 | `BudgetChange` | Scope, who, when, old and new limit, whether it was and is paused, the change it undid | Kept for good. Undo uses it too |
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
-| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
+| `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, whether its webhook was pasted, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
 | `WatchDestination` | `OwnerId`, watch, destination | Only used when `ProductWatch.OwnDestinations` is true. Then no rows means only the bell |
 | `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, when it was routed to destinations, when an Owner passed it on, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
@@ -412,7 +412,7 @@ Users save destinations once on the “Where alerts go” page, switch some on f
 | --- | --- | --- |
 | Email | Version one | Sent through Amazon SES from the Owner’s domain to the user’s verified Cognito address, which Pounce never stores. Everyone gets it as a default destination when they’re added |
 | Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL. It appears once the Owner has made Pounce’s Discord app |
-| Discord webhook | Milestone 8 | Paste an address made in Discord’s own settings, without needing Pounce’s Discord app. It adds a named channel like “Connect Discord” does, and is encrypted the same way |
+| Discord webhook | Milestone 8 | Paste an address made in Discord’s own settings, without needing Pounce’s Discord app. It adds a named channel like “Connect Discord” does, and is encrypted the same way. Pounce posts a message to check it before saving. Disconnecting forgets it but never deletes it in Discord, because the person made it |
 | Browser | Milestone 8 | Shown by the browser even when Pounce is closed. See below |
 | ntfy | Later | Phone push; can be self-hosted at home |
 | Pushover | Later | Phone push; one-off cost per platform |
@@ -661,7 +661,7 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 
 ### 8. More ways to get alerts
 
-- [ ] Paste a Discord webhook address, as another named channel
+- [x] Paste a Discord webhook address, as another named channel
 - [ ] Add and remove browsers for notifications, including on iPhones and iPads
 - [ ] Send alerts to browsers, with one switch per person, per-product choices and “Send test”
 

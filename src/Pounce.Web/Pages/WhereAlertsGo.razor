@@ -59,9 +59,13 @@ else
         {
             <DiscordChannelCard @key="channel.Id" @ref="_cards[channel.Id!.Value]" Channel="channel" Changed="LoadAsync" Disconnect="() => DisconnectAsync(channel)" />
         }
-        @if (!_list.Discord.Available)
+        @if (_list.Discord is { Available: false, CanPaste: false })
         {
             <MudText>Discord isn’t set up yet. An Owner needs to add Pounce’s Discord app first.</MudText>
+        }
+        else if (!_list.Discord.Available)
+        {
+            // Without Discord's app, pasting is the only way.
         }
         else if (Channels.Count == 0)
         {
@@ -71,6 +75,10 @@ else
         else
         {
             <MudButton @ref="_connect" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" OnClick="ConnectAsync">Connect another channel</MudButton>
+        }
+        @if (_list.Discord.CanPaste)
+        {
+            <PasteWebhook Added="PastedAsync" />
         }
     </MudPaper>
 }
@@ -116,6 +124,12 @@ else
         _failed = _list is null;
     }
 
+    private Task PastedAsync()
+    {
+        (_problem, Discord) = (null, null);
+        return LoadAsync();
+    }
+
     private async Task ConnectAsync()
     {
         var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -145,7 +159,7 @@ else
     {
         if (await Destinations.UndoDisconnectAsync(id) is not true)
         {
-            Toasts.Add("Pounce couldn’t undo that. Connect Discord again if you still want alerts there");
+            Toasts.Add("Pounce couldn’t undo that. Add the channel again if you still want alerts there");
             return;
         }
         if (!Navigation.Uri.Contains("/alerts", StringComparison.OrdinalIgnoreCase))

@@ -21,9 +21,15 @@ public sealed class NotificationDestination
 
     /// <summary>
     /// Set when Discord is disconnected, which turns it off. For 60 seconds it can be undone. After that its webhook is
-    /// deleted on Discord's side and <see cref="Settings"/> is cleared.
+    /// deleted on Discord's side, unless it was <see cref="Pasted"/>, and <see cref="Settings"/> is cleared.
     /// </summary>
     public DateTimeOffset? DisconnectedAt { get; set; }
+
+    /// <summary>
+    /// True if the person made the webhook themselves. They may use it elsewhere, so Pounce never deletes it. Null is from
+    /// before this existed, when every webhook came from "Connect Discord".
+    /// </summary>
+    public bool? Pasted { get; init; }
 
     /// <summary>When a test was last sent here, so people can send at most one a minute.</summary>
     public DateTimeOffset? TestedAt { get; set; }

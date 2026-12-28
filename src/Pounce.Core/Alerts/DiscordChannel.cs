@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Amazon.KeyManagementService;
 using Amazon.KeyManagementService.Model;
 using Microsoft.EntityFrameworkCore;
@@ -44,10 +45,8 @@ public sealed record DiscordApp(string ClientId, string ClientSecret, string Red
 }
 
 /// <summary>Talks to Discord. Never log or trace a webhook address: its path holds the token.</summary>
-public sealed class Discord(HttpClient http)
+public sealed partial class Discord(HttpClient http)
 {
-    private const string Webhooks = "https://discord.com/api/webhooks/";
-
     /// <summary>Swaps the code Discord gave the browser for the webhook in the channel the person picked.</summary>
     /// <returns>Null if Discord refused the code.</returns>
     public async Task<string?> ConnectAsync(DiscordApp app, string code, CancellationToken cancellationToken)
@@ -70,6 +69,14 @@ public sealed class Discord(HttpClient http)
         return token?.Webhook?.Url is { } url && IsWebhook(url) ? url : throw new HttpRequestException("Discord didn't give a webhook.");
     }
 
+    /// <summary>Discord also gives out addresses at its older name, which go to the same place.</summary>
+    /// <returns>The address to post to, or null if it isn't a Discord webhook.</returns>
+    public static string? ReadPasted(string? address)
+    {
+        var webhook = address?.Trim().Replace("https://discordapp.com/", "https://discord.com/", StringComparison.OrdinalIgnoreCase);
+        return webhook is not null && IsWebhook(webhook) ? webhook : null;
+    }
+
     /// <returns>False if the webhook has gone, so it never will work.</returns>
     public async Task<bool> PostAsync(string webhook, string content, CancellationToken cancellationToken)
     {
@@ -90,8 +97,14 @@ public sealed class Discord(HttpClient http)
         response.EnsureSuccessStatusCode();
     }
 
-    /// <summary>Only ever post to Discord itself, whatever is stored.</summary>
-    private static bool IsWebhook(string address) => address.StartsWith(Webhooks, StringComparison.Ordinal) && Uri.IsWellFormedUriString(address, UriKind.Absolute);
+    /// <summary>
+    /// Only ever post to a webhook on Discord itself, whatever is pasted or stored. It matches the whole address, because
+    /// one with ".." in it could reach other parts of Discord.
+    /// </summary>
+    private static bool IsWebhook(string address) => WebhookAddress().IsMatch(address);
+
+    [GeneratedRegex(@"\Ahttps://discord\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+\z")]
+    private static partial Regex WebhookAddress();
 
     private sealed record TokenAnswer([property: JsonPropertyName("webhook")] WebhookAnswer? Webhook);
 
@@ -111,7 +124,10 @@ public sealed class DiscordChannel(Discord discord, ISecretBox secrets) : IAlert
     }
 }
 
-/// <summary>Deletes the webhooks of Discord connections that can no longer be undone. Runs after each round of checks.</summary>
+/// <summary>
+/// Forgets the webhooks of Discord connections that can no longer be undone, and deletes the ones Pounce made. Runs after
+/// each round of checks.
+/// </summary>
 public sealed class DiscordCleanup(IPounceDatabase databases, Discord discord, ISecretBox secrets, TimeProvider clock, ILogger<DiscordCleanup> logger)
 {
     public static readonly TimeSpan UndoTime = TimeSpan.FromSeconds(60);
@@ -127,7 +143,8 @@ public sealed class DiscordCleanup(IPounceDatabase databases, Discord discord, I
         {
             try
             {
-                await discord.DeleteAsync(await secrets.OpenAsync(destination.Settings!, destination.OwnerId, cancellationToken), cancellationToken);
+                if (destination.Pasted != true)
+                    await discord.DeleteAsync(await secrets.OpenAsync(destination.Settings!, destination.OwnerId, cancellationToken), cancellationToken);
                 destination.Settings = null;
                 await database.SaveChangesAsync(CancellationToken.None);
             }

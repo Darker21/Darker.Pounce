@@ -49,7 +49,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         var list = await ListAsync();
 
         Assert.Equal([new AlertDestination(null, "Email", "Email", true)], list.Destinations);
-        Assert.Equal(new DiscordConnection(true, App.ConnectAddress), list.Discord);
+        Assert.Equal(new DiscordConnection(true, App.ConnectAddress, true), list.Discord);
     }
 
     [Fact]
@@ -57,8 +57,61 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
     {
         var client = Client(discord: false);
 
-        Assert.Equal(new DiscordConnection(false, null), (await client.GetFromJsonAsync<AlertDestinationList>("/api/alert-destinations", Stop))!.Discord);
+        Assert.Equal(new DiscordConnection(false, null, false), (await client.GetFromJsonAsync<AlertDestinationList>("/api/alert-destinations", Stop))!.Discord);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/alert-destinations/discord", new { code = "c" }, Stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/alert-destinations/discord/webhook", new { address = "a" }, Stop)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(" https://discord.com/api/webhooks/1/mine_-A ")]
+    [InlineData("https://discordapp.com/api/webhooks/1/mine_-A")]
+    public async Task Pasted_webhook_is_tried_then_added_beside_the_others(string address)
+    {
+        var first = await ConnectAsync("https://discord.com/api/webhooks/1/first");
+        _discord.Posted.Clear();
+
+        var response = await PasteAsync(address);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.DoesNotContain("mine", await response.Content.ReadAsStringAsync(Stop));
+        Assert.Equal(["https://discord.com/api/webhooks/1/mine_-A"], _discord.Posted);
+        var added = (await ListAsync()).Destinations[2];
+        Assert.Equal(("Discord 2", false), (added.Name, added.IsDefault));
+        await using var connected = await database.ConnectAsync(Stop);
+        var saved = await connected.NotificationDestinations.ToDictionaryAsync(d => d.Id, Stop);
+        Assert.Equal(("locked:https://discord.com/api/webhooks/1/mine_-A", true), (saved[added.Id!.Value].Settings, saved[added.Id!.Value].Pasted));
+        Assert.False(saved[first].Pasted);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("https://pounce.example/api/webhooks/1/token")]
+    [InlineData("http://discord.com/api/webhooks/1/token")]
+    [InlineData("https://discord.com.evil.example/api/webhooks/1/token")]
+    [InlineData("https://discord.com@evil.example/api/webhooks/1/token")]
+    [InlineData("https://discord.com/api/webhooks/../users")]
+    [InlineData("https://discord.com/api/webhooks/1/../../users")]
+    [InlineData("https://discord.com/api/webhooks/1/token?wait=true")]
+    public async Task Anything_but_a_discord_webhook_is_never_called(string? address)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await PasteAsync(address)).StatusCode);
+
+        Assert.Empty(_discord.Posted);
+        Assert.Empty(await ChannelsAsync());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, HttpStatusCode.InternalServerError)]
+    public async Task Webhook_that_does_not_work_is_not_saved(HttpStatusCode discord, HttpStatusCode expected)
+    {
+        _discord.Answer = discord;
+
+        Assert.Equal(expected, (await PasteAsync("https://discord.com/api/webhooks/1/gone")).StatusCode);
+
+        Assert.Empty(await ChannelsAsync());
     }
 
     [Fact]
@@ -294,6 +347,9 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         return (await response.Content.ReadFromJsonAsync<Created>(Stop))!.Id;
     }
 
+    private Task<HttpResponseMessage> PasteAsync(string? address) =>
+        Client().PostAsJsonAsync("/api/alert-destinations/discord/webhook", new { address }, Stop);
+
     private async Task<AlertDestinationList> ListAsync(string person = "person-1") =>
         (await Client(person: person).GetFromJsonAsync<AlertDestinationList>("/api/alert-destinations", Stop))!;
 
@@ -377,10 +433,12 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         public HttpStatusCode Answer { get; set; } = HttpStatusCode.OK;
         public string Webhook { get; set; } = "";
         public int Calls { get; private set; }
+        public List<string> Posted { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
+            Posted.Add(request.RequestUri!.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage(Answer)
             {
                 Content = new StringContent($$$"""{"webhook": {"url": "{{{Webhook}}}"}}""", Encoding.UTF8, "application/json"),
