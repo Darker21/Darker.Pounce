@@ -49,7 +49,7 @@ public class AppTests : WebTest
 
         var app = Render<App>();
 
-        Assert.Equal("Loading Pounce", app.Find("p[role=status]").TextContent);
+        Assert.Contains(app.FindAll("[role=status]"), status => status.TextContent.Trim() == "Loading Pounce");
         Assert.Empty(app.FindAll("h1"));
     }
 }

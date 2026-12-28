@@ -15,7 +15,7 @@
         <div role="status">
             @if (_searching)
             {
-                <MudText>Searching shops</MudText>
+                <PounceLoader Label="Searching shops" />
             }
             else if (_results is { } found)
             {
@@ -26,13 +26,6 @@
         @if (_unreachable)
         {
             <MudAlert Severity="Severity.Error" Class="my-4">Pounce can’t reach its server. Check your connection, then search again.</MudAlert>
-        }
-        @if (_searching)
-        {
-            for (var i = 0; i < 3; i++)
-            {
-                <MudSkeleton Height="56px" />
-            }
         }
         @if (_earlier.Count > 0)
         {
