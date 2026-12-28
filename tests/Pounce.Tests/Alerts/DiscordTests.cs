@@ -140,6 +140,9 @@ public sealed class DiscordTests
         Assert.Null(some.GetService<DiscordApp>());
         Assert.Equal("secret from aws", all.GetRequiredService<DiscordApp>().ClientSecret);
         Assert.Null(missing.GetService<DiscordApp>());
+        // Pasting a webhook needs only the key.
+        Assert.Null(some.GetService<Discord>());
+        Assert.NotNull(missing.GetService<Discord>());
     }
 
     [Theory]
@@ -256,11 +259,24 @@ public abstract class DiscordCleanupTests(TestDatabase database) : IAsyncLifetim
         Assert.NotNull((await connection.NotificationDestinations.SingleAsync(d => d.Id == old, Stop)).Settings);
     }
 
+    [Fact]
+    public async Task Pasted_webhook_is_forgotten_but_never_deleted_in_discord()
+    {
+        var pasted = await DestinationAsync("pasted", Now.AddSeconds(-61), pasted: true);
+        var deleting = new Deleting();
+
+        await CleanUpAsync(deleting);
+
+        Assert.Empty(deleting.Addresses);
+        await using var connection = await database.ConnectAsync(Stop);
+        Assert.Null((await connection.NotificationDestinations.SingleAsync(d => d.Id == pasted, Stop)).Settings);
+    }
+
     private async Task CleanUpAsync(Deleting deleting) =>
         await new DiscordCleanup(database, new Discord(new HttpClient(deleting)), new SameBox(), new StoppedClock(Now), NullLogger<DiscordCleanup>.Instance)
             .RunAsync(Stop);
 
-    private async Task<Guid> DestinationAsync(string name, DateTimeOffset? disconnectedAt)
+    private async Task<Guid> DestinationAsync(string name, DateTimeOffset? disconnectedAt, bool? pasted = null)
     {
         await using var connection = await database.ConnectAsync(Stop);
         var destination = new NotificationDestination
@@ -271,6 +287,7 @@ public abstract class DiscordCleanupTests(TestDatabase database) : IAsyncLifetim
             Settings = $"https://discord.com/api/webhooks/1/{name}",
             Enabled = disconnectedAt is null,
             DisconnectedAt = disconnectedAt,
+            Pasted = pasted,
             CreatedAt = Now.AddDays(-1),
         };
         connection.Add(destination);

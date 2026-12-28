@@ -31,19 +31,20 @@ public static class AlertChannelSetup
         .AddSingleton(_ => new Discord(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }));
 
     /// <summary>
-    /// Adds "Connect Discord" only once the Owner has made Discord's app and saved its secret. User secrets hold it
-    /// locally, and AWS Parameter Store holds it when deployed.
+    /// Pasting a webhook only needs the key that encrypts it. "Connect Discord" is added once the Owner has made Discord's
+    /// app and saved its secret. User secrets hold it locally, and AWS Parameter Store holds it when deployed.
     /// </summary>
     /// <param name="store">Where AWS keeps the secret. Only tests need to change it.</param>
     public static async Task<IServiceCollection> AddDiscordConnectAsync(
         this IServiceCollection services, IConfiguration configuration, Func<IAmazonSimpleSystemsManagement>? store = null)
     {
+        if (configuration["Discord:KeyId"] is not { Length: > 0 }) return services;
+        services.AddDiscordWebhooks(configuration);
         if (configuration["Discord:ClientId"] is not { Length: > 0 } id
             || configuration["Discord:RedirectAddress"] is not { Length: > 0 } redirect
-            || configuration["Discord:KeyId"] is not { Length: > 0 }
             || await ReadSecretAsync(configuration, store ?? (() => new AmazonSimpleSystemsManagementClient())) is not { } secret)
             return services;
-        return services.AddDiscordWebhooks(configuration).AddSingleton(new DiscordApp(id, secret, redirect));
+        return services.AddSingleton(new DiscordApp(id, secret, redirect));
     }
 
     private static async Task<string?> ReadSecretAsync(IConfiguration configuration, Func<IAmazonSimpleSystemsManagement> connect)

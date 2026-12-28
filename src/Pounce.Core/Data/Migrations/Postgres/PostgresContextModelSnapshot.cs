@@ -330,6 +330,10 @@ namespace Pounce.Core.Data.Migrations.Postgres
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
 
+                    b.Property<bool?>("Pasted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("pasted");
+
                     b.Property<string>("Settings")
                         .HasColumnType("text")
                         .HasColumnName("settings");

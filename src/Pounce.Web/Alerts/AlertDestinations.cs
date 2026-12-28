@@ -15,7 +15,8 @@ public sealed record WatchDestinationChoice(IReadOnlyList<Guid>? DestinationIds)
 
 /// <param name="Available">False until the Owner has set up Discord's app.</param>
 /// <param name="ConnectAddress">Where "Connect Discord" goes, before the site adds its state.</param>
-public sealed record DiscordConnection(bool Available, string? ConnectAddress);
+/// <param name="CanPaste">Whether webhook addresses can be saved. That doesn't need Discord's app.</param>
+public sealed record DiscordConnection(bool Available, string? ConnectAddress, bool CanPaste);
 
 public enum ConnectResult { Connected, Refused, NoAnswer }
 
@@ -29,6 +30,9 @@ public interface IAlertDestinations
     Task<AlertDestinationList?> ListAsync();
 
     Task<ConnectResult> ConnectDiscordAsync(string code);
+
+    /// <param name="address">Works like a password, so never log or keep it.</param>
+    Task<ConnectResult> PasteWebhookAsync(string address);
 
     /// <summary>Anything null stays as it is.</summary>
     Task<ChangeResult> ChangeAsync(Guid id, string? name = null, bool? isDefault = null);
@@ -52,7 +56,13 @@ public sealed class AlertDestinations(HttpClient api) : IAlertDestinations
 {
     public async Task<AlertDestinationList?> ListAsync() => (await api.TryReadAsync<AlertDestinationList>("api/alert-destinations")).Found;
 
-    public async Task<ConnectResult> ConnectDiscordAsync(string code) => await api.TrySendAsync(HttpMethod.Post, "api/alert-destinations/discord", new { code }) switch
+    public async Task<ConnectResult> ConnectDiscordAsync(string code) =>
+        Connected(await api.TrySendAsync(HttpMethod.Post, "api/alert-destinations/discord", new { code }));
+
+    public async Task<ConnectResult> PasteWebhookAsync(string address) =>
+        Connected(await api.TrySendAsync(HttpMethod.Post, "api/alert-destinations/discord/webhook", new { address }));
+
+    private static ConnectResult Connected(HttpStatusCode? answer) => answer switch
     {
         HttpStatusCode.Created => ConnectResult.Connected,
         HttpStatusCode.BadRequest or HttpStatusCode.NotFound => ConnectResult.Refused,

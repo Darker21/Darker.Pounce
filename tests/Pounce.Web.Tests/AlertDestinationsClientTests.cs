@@ -15,7 +15,7 @@ public class AlertDestinationsClientTests
             Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery} {(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken))}".TrimEnd());
             return new HttpResponseMessage(answer)
             {
-                Content = JsonContent.Create(new AlertDestinationList([new(null, "Email", "Email", true)], new(true, "https://discord.com/x"))),
+                Content = JsonContent.Create(new AlertDestinationList([new(null, "Email", "Email", true)], new(true, "https://discord.com/x", true))),
             };
         }
     }
@@ -33,7 +33,7 @@ public class AlertDestinationsClientTests
 
         var list = await client.ListAsync();
         Assert.Equal([new AlertDestination(null, "Email", "Email", true)], list!.Destinations);
-        Assert.Equal(new DiscordConnection(true, "https://discord.com/x"), list.Discord);
+        Assert.Equal(new DiscordConnection(true, "https://discord.com/x", true), list.Discord);
         Assert.Equal(["GET /api/alert-destinations"], api.Requests);
     }
 
@@ -48,6 +48,15 @@ public class AlertDestinationsClientTests
 
         Assert.Equal(expected, await client.ConnectDiscordAsync("the code"));
         Assert.Equal(["POST /api/alert-destinations/discord {\"code\":\"the code\"}"], api.Requests);
+    }
+
+    [Fact]
+    public async Task Pasting_sends_the_address_in_the_body()
+    {
+        var (client, api) = Make(HttpStatusCode.Created);
+
+        Assert.Equal(ConnectResult.Connected, await client.PasteWebhookAsync("the address"));
+        Assert.Equal(["POST /api/alert-destinations/discord/webhook {\"address\":\"the address\"}"], api.Requests);
     }
 
     [Theory]

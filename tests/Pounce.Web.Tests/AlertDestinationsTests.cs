@@ -16,7 +16,7 @@ public sealed class FakeDestinations : IAlertDestinations
     public ChangeResult Changing { get; set; } = ChangeResult.Saved;
 
     public static AlertDestinationList With(params AlertDestination[] destinations) =>
-        new(destinations, new(true, "https://discord.com/oauth2/authorize?client_id=1"));
+        new(destinations, new(true, "https://discord.com/oauth2/authorize?client_id=1", true));
 
     public async Task<ChangeResult> ChangeAsync(Guid id, string? name = null, bool? isDefault = null)
     {
@@ -54,6 +54,15 @@ public sealed class FakeDestinations : IAlertDestinations
     {
         Calls.Add($"connect {code}");
         return Task.FromResult(Connecting);
+    }
+
+    public async Task<ConnectResult> PasteWebhookAsync(string address)
+    {
+        Calls.Add($"paste {address}");
+        await Task.Yield();
+        if (Connecting == ConnectResult.Connected)
+            Answer = Answer! with { Destinations = [.. Answer.Destinations, new(Guid.NewGuid(), "Discord", "Discord", true)] };
+        return Connecting;
     }
 
     public Task<bool?> DisconnectAsync(Guid id)
@@ -172,12 +181,68 @@ public class AlertDestinationsTests : WebTest
     [Fact]
     public void Discord_says_when_it_is_not_set_up()
     {
-        Destinations.Answer = new([FakeDestinations.Email], new(false, null));
+        Destinations.Answer = new([FakeDestinations.Email], new(false, null, false));
 
         var page = Open();
 
         Assert.Contains("Discord isn’t set up yet", page.Markup);
         Assert.Equal(["Send test email"], page.FindAll("button").Select(b => b.TextContent.Trim()));
+    }
+
+    private static void Paste(IRenderedComponent<IComponent> page, string address)
+    {
+        page.FindComponent<PasteWebhook>().Find("input").Change(address);
+        page.FindComponent<PasteWebhook>().Find("form").Submit();
+    }
+
+    [Fact]
+    public void Pasted_webhook_is_added_and_its_address_is_cleared()
+    {
+        var page = Open();
+
+        Paste(page, " https://discord.com/api/webhooks/1/mine ");
+
+        page.WaitForAssertion(() => Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Webhook added")));
+        Assert.Equal(["paste https://discord.com/api/webhooks/1/mine"], Destinations.Calls);
+        Assert.Single(page.FindAll("button"), b => b.TextContent.Trim() == "Disconnect Discord");
+        Assert.Equal("", page.FindComponent<PasteWebhook>().Find("input").GetAttribute("value") ?? "");
+    }
+
+    [Theory]
+    [InlineData(ConnectResult.Refused, "Discord doesn’t recognise that address")]
+    [InlineData(ConnectResult.NoAnswer, "Check your connection")]
+    public void Webhook_that_was_not_added_is_explained_and_kept(ConnectResult result, string expected)
+    {
+        Destinations.Connecting = result;
+        var page = Open();
+
+        Paste(page, "https://discord.com/api/webhooks/1/typo");
+
+        page.WaitForAssertion(() => Assert.Contains(expected, page.FindComponent<PasteWebhook>().Markup));
+        Assert.Equal("https://discord.com/api/webhooks/1/typo", page.FindComponent<PasteWebhook>().Find("input").GetAttribute("value"));
+        Assert.DoesNotContain("Webhook added", page.Markup);
+    }
+
+    [Fact]
+    public void Nothing_is_sent_without_an_address()
+    {
+        var page = Open();
+
+        Paste(page, "  ");
+
+        Assert.Contains("Paste a webhook address", page.Markup);
+        Assert.Empty(Destinations.Calls);
+    }
+
+    [Fact]
+    public void Webhook_can_be_pasted_without_discords_app()
+    {
+        Destinations.Answer = new([FakeDestinations.Email], new(false, null, true));
+
+        var page = Open();
+
+        Assert.DoesNotContain("Discord isn’t set up yet", page.Markup);
+        Assert.Equal(["Send test email", "Add webhook"], page.FindAll("button").Select(b => b.TextContent.Trim()));
     }
 
     [Fact]
@@ -205,12 +270,12 @@ public class AlertDestinationsTests : WebTest
         Destinations.Answer = FakeDestinations.With(FakeDestinations.Email, Discord, Deals);
         var page = Open("alerts?discord=connected");
 
-        Assert.Equal(["Discord", "Deals"], page.FindAll("h3").Select(h => h.TextContent));
+        Assert.Equal(["Discord", "Deals", "Use your own webhook"], page.FindAll("h3").Select(h => h.TextContent));
         Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Contains("Another Discord channel is connected"));
         Assert.Equal([true, true, false], page.FindAll("input[type=checkbox]").Select(i => i.HasAttribute("checked")));
         Button(page, "Disconnect Deals").Click();
 
-        page.WaitForAssertion(() => Assert.Equal(["Discord"], page.FindAll("h3").Select(h => h.TextContent)));
+        page.WaitForAssertion(() => Assert.Equal(["Discord", "Use your own webhook"], page.FindAll("h3").Select(h => h.TextContent)));
         Assert.Equal([$"disconnect {Deals.Id}"], Destinations.Calls);
         Button(page, "Connect another channel").Click();
         Assert.StartsWith("https://discord.com/oauth2/authorize", Navigation.Uri);
@@ -281,7 +346,7 @@ public class AlertDestinationsTests : WebTest
         page.WaitForAssertion(() => Button(page, "Undo"));
         Button(page, "Undo").Click();
 
-        page.WaitForAssertion(() => Assert.Contains("Pounce couldn’t undo that. Connect Discord again", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("Pounce couldn’t undo that. Add the channel again", page.Markup));
     }
 
     [Fact]
