@@ -397,7 +397,10 @@ public class DiscordConnectedTests : WebTest
     [Fact]
     public void Connection_with_the_right_state_is_saved_and_goes_back()
     {
-        Return("code=the-code&state=abc");
+        var page = Return("code=the-code&state=abc");
+
+        // The loader stays until the browser has moved on.
+        Assert.Equal("Connecting Discord", page.Find("[role=status]").TextContent.Trim());
 
         Assert.Equal(["connect the-code"], Destinations.Calls);
         Assert.EndsWith("/alerts?discord=connected", Navigation.Uri);

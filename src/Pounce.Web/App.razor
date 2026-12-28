@@ -3,7 +3,7 @@
         <Found Context="routeData">
             <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
                 <Authorizing>
-                    <p role="status">Loading Pounce</p>
+                    <PounceLoader Label="Loading Pounce" />
                 </Authorizing>
                 <NotAuthorized>
                     <RedirectToLogin />

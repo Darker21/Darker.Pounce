@@ -250,7 +250,7 @@ public class AddProductsTests : WebTest
         Click(page, "Add product");
 
         SearchFor(page, "ryzen");
-        Assert.Contains("Searching shops", page.Markup);
+        Assert.Contains(page.FindAll("[role=status]"), status => status.TextContent.Trim() == "Searching shops");
         page.Find("form").Submit();
 
         Assert.Single(_search.Asked);
