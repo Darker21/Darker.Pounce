@@ -1,0 +1,75 @@
+/* The companion cat loader and the start screen. Load after pounce.css. */
+
+/* Text only screen readers hear. */
+.pounce-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The cat is Primary; its eyes are logo gold with dark pupils, as in the logo. */
+.pounce-loader-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: var(--mud-palette-primary);
+    --pl-eye: #FFC531;
+    --pl-pupil: #10242B;
+}
+
+.pounce-loader-wrap .pounce-loader {
+    display: block;
+    width: var(--pounce-loader-width, 96px);
+    min-width: 64px;
+    height: auto;
+}
+
+.pounce-loader-label {
+    color: var(--mud-palette-text-secondary);
+    font-size: var(--mud-typography-body2-size);
+    line-height: var(--mud-typography-body2-lineheight);
+}
+
+.pounce-loader-delay {
+    animation: pounce-loader-in .2s ease-out .4s both;
+}
+
+@keyframes pounce-loader-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* Before Blazor starts there is no theme, so the start screen picks its own colours. */
+.pounce-boot {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #F3F6F7;
+    color: #0B6477;
+    font: 400 .9375rem/1.5 Nunito, sans-serif;
+}
+
+.pounce-boot p { margin: 0; color: #48606A; }
+.pounce-boot svg { width: 96px; }
+
+@media (prefers-color-scheme: dark) {
+    .pounce-boot { background: #0D1619; color: #5FC3D6; }
+    .pounce-boot p { color: #A7BAC2; }
+}
+
+/* The animation itself. */
+@keyframes pl-reel{0%,14%{transform:translateY(0px);animation-timing-function:cubic-bezier(.5,0,.3,1)}38%{transform:translateY(-62.5px);animation-timing-function:ease-in-out}43%,70%{transform:translateY(-60px);animation-timing-function:cubic-bezier(.5,0,.4,1)}86%,100%{transform:translateY(0px)}}
+@keyframes pl-flick{0%,4%,20%,48%,66%,100%{transform:translate(48px,57.5px) rotate(0deg) translate(-48px,-57.5px)}8%{transform:translate(48px,57.5px) rotate(-34deg) translate(-48px,-57.5px)}12%{transform:translate(48px,57.5px) rotate(6deg) translate(-48px,-57.5px)}16%{transform:translate(48px,57.5px) rotate(-18deg) translate(-48px,-57.5px)}52%{transform:translate(48px,57.5px) rotate(-38deg) translate(-48px,-57.5px)}56%{transform:translate(48px,57.5px) rotate(8deg) translate(-48px,-57.5px)}60%{transform:translate(48px,57.5px) rotate(-26deg) translate(-48px,-57.5px)}63%{transform:translate(48px,57.5px) rotate(3deg) translate(-48px,-57.5px)}}
+.pl-reel{animation:pl-reel 3.2s infinite}
+.pl-reel-1{animation-delay:-.06s}
+.pl-flick{animation:pl-flick 3.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.pounce-loader *{animation:none!important}}
