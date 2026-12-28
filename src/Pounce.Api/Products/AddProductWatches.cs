@@ -97,11 +97,7 @@ public static class AddProductWatches
             .Where(w => w.OwnerId == owner && w.StoppedAt != null
                 && database.WatchListings.Any(l => l.OwnerId == owner && l.WatchId == w.Id && listingIds.Contains(l.ListingId)))
             .Select(w => w.Id).ToListAsync(cancellationToken);
-        await database.WatchListings.Where(l => l.OwnerId == owner && replaced.Contains(l.WatchId)).ExecuteDeleteAsync(cancellationToken);
-        await database.WatchPauses.Where(p => p.OwnerId == owner && replaced.Contains(p.WatchId)).ExecuteDeleteAsync(cancellationToken);
-        await database.WatchDestinations.Where(c => c.OwnerId == owner && replaced.Contains(c.WatchId)).ExecuteDeleteAsync(cancellationToken);
-        await database.Alerts.Where(a => a.OwnerId == owner && a.WatchId != null && replaced.Contains(a.WatchId.Value)).ExecuteDeleteAsync(cancellationToken);
-        await database.ProductWatches.Where(w => w.OwnerId == owner && replaced.Contains(w.Id)).ExecuteDeleteAsync(cancellationToken);
+        await WatchCleanup.DeleteAsync(database, owner, replaced, cancellationToken);
 
         foreach (var product in products)
         {

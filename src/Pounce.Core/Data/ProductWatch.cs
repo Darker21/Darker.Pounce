@@ -17,7 +17,7 @@ public sealed class ProductWatch
     /// <summary>From then on it isn't checked, but it stays in the list so it can be renewed.</summary>
     public required DateTimeOffset ExpiresAt { get; set; }
 
-    /// <summary>Null means it's still being watched. A stopped watch is hidden rather than deleted, so stopping can be undone.</summary>
+    /// <summary>Null means it's still being watched. A stopped watch is hidden, so stopping can be undone. <see cref="WatchCleanup"/> deletes it later.</summary>
     public DateTimeOffset? StoppedAt { get; set; }
 
     /// <summary>

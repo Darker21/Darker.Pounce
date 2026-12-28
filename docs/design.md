@@ -477,7 +477,7 @@ There's no shared table for undo, because each action already saves what it need
 2. The toast shows for 10 seconds and stays open while the mouse or keyboard focus is on it.
 3. Undo calls that action's own address, which the API accepts for 60 seconds.
 
-- Deleted records are hidden, and will be purged after 30 days once that's built in milestone 6. Adding the same product again replaces the stopped watch, with the new settings and a fresh price history.
+- A stopped watch is hidden, then deleted for good after 30 days, along with its alerts, their deliveries, its pauses and its own destinations. This runs after each hourly round of checks. The listing and its prices are kept, because they’re shared and don’t say who watched them. Expired watches aren’t deleted, because they can be renewed. Adding the same product again replaces the stopped watch, with the new settings and a fresh price history.
 - Only the person who made the change can undo it, and their permissions are checked again.
 - Undo is refused, with a reason, if the record has changed since.
 - One bulk action gets one undo.
@@ -624,7 +624,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Add undo for budget changes
 - [x] Alert Owners at 80% and 100% of the budget
 - [x] Alert Owners when a source's monthly requests run low or run out
-- [ ] Purge watches 30 days after they were stopped
+- [x] Purge watches 30 days after they were stopped
 
 **Done when** the Owner can change a budget and undo it from the site.
 
