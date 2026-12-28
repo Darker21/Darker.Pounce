@@ -32,6 +32,7 @@ if (channel is not null) setup.AddAlertChannel(channel, configuration);
 else
 {
     await setup.AddPriceSourcesAsync(configuration);
+    setup.AddScoped<WatchCleanup>();
     // Only where there's a key for webhooks, so running the checker locally changes nothing on Discord.
     if (configuration["Discord:KeyId"] is { Length: > 0 }) setup.AddDiscordWebhooks(configuration).AddScoped<DiscordCleanup>();
 }
@@ -70,6 +71,7 @@ async Task RunOnceAsync(TimeSpan? time)
     await scope.ServiceProvider.GetRequiredService<IPriceCheckJob>().RunAsync(checking.Token);
     if (scope.ServiceProvider.GetService<IAlertDispatch>() is { } dispatch) await dispatch.RunAsync(sending.Token);
     if (scope.ServiceProvider.GetService<DiscordCleanup>() is { } cleanup) await cleanup.RunAsync(sending.Token);
+    await scope.ServiceProvider.GetRequiredService<WatchCleanup>().RunAsync(sending.Token);
 }
 
 // Lambda tries a failed batch twice more, then keeps it in the dead-letter queue.
