@@ -5,7 +5,7 @@
 
 Pounce is a private web app that watches product prices across UK shops and tells you when one reaches your target. It runs on AWS for now, and is designed to move to a home lab later.
 
-> **Still being built.** You can watch products, see their best price and get alerts by email and Discord. Budgets and undo are next.
+> **Still being built.** You can watch products, see their best price and get alerts by email and Discord. You can also set a monthly budget for price checks. A full week of daily prices is still being tested.
 
 ## What it looks like now
 
@@ -43,7 +43,7 @@ These are designs, not working pages. The products and prices are examples.
 | 3. Price checking | In progress |
 | 4. Adding and managing watches | Done |
 | 5. Alerts | Done |
-| 6. Budgets and undo | In progress |
+| 6. Budgets and undo | Done |
 | 7. Own domain name | Planned |
 
 The [work plan](docs/design.md#work-plan) lists the tasks in each one.
