@@ -45,6 +45,8 @@ These are designs, not working pages. The products and prices are examples.
 | 5. Alerts | Done |
 | 6. Budgets and undo | Done |
 | 7. Own domain name | Done |
+| 8. More ways to get alerts | Planned |
+| 9. More shops | Planned |
 
 The [work plan](docs/design.md#work-plan) lists the tasks in each one.
 

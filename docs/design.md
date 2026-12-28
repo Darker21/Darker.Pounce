@@ -26,7 +26,7 @@ Version one serves one user and proves the whole loop: add products, check price
 
 | Area | In version one | Later |
 | --- | --- | --- |
-| Price sources | Canopy for Amazon UK, plus manual entry for other shops | More sources and shops |
+| Price sources | Canopy for Amazon UK, plus manual entry for other shops | More sources and shops, in milestone 9 |
 | Price rules | Below a target price, per item and including delivery | Lowest in N days; percentage below usual price |
 | Adding products | Add several in one request; block duplicates | Duplicate a row to copy its settings |
 | Watch length | 90-day default, 180-day maximum, “I bought it” button | Expiry reminders; limit on active watches per user |
@@ -34,7 +34,7 @@ Version one serves one user and proves the whole loop: add products, check price
 | Limits | Checks per listing, requests per source, money per source and in total | Slow down at 80%; cost estimate when adding a watch |
 | Budget page | Spend summary, edit limits, pause switch, change history | Daily spend chart and forecast |
 | Getting around | Side nav on computers and a menu on phones: Watch list, Add products, Where alerts go, and Budget for Owners. The account menu has only their email, role and “Sign out” | |
-| Alerts | A notification tray on the site, plus email and Discord with a “Send test” button | Full notifications page; ntfy, Pushover, custom webhooks |
+| Alerts | A notification tray on the site, plus email and Discord with a “Send test” button | Browser notifications and pasted Discord webhooks, in milestone 8; full notifications page; ntfy, Pushover, custom webhooks |
 | Accounts | Owner, Admin and Member roles; sign-up closed | Discord login; sharing with friends |
 | Undo | Deleting or stopping a watch; budget changes | Every other destructive action, as each is built |
 
@@ -411,7 +411,9 @@ Users save destinations once on the “Where alerts go” page, switch some on f
 | Channel | Phase | Notes |
 | --- | --- | --- |
 | Email | Version one | Sent through Amazon SES from the Owner’s domain to the user’s verified Cognito address, which Pounce never stores. Everyone gets it as a default destination when they’re added |
-| Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL. One channel per person, chosen on the “Where alerts go” page. It appears once the Owner has made Pounce’s Discord app |
+| Discord | Version one | “Connect Discord” uses the `webhook.incoming` permission, so the user picks a channel and copies no URL. It appears once the Owner has made Pounce’s Discord app |
+| Discord webhook | Milestone 8 | Paste an address made in Discord’s own settings, without needing Pounce’s Discord app. It adds a named channel like “Connect Discord” does, and is encrypted the same way |
+| Browser | Milestone 8 | Shown by the browser even when Pounce is closed. See below |
 | ntfy | Later | Phone push; can be self-hosted at home |
 | Pushover | Later | Phone push; one-off cost per platform |
 | Custom webhook | Later | Needs the protections below |
@@ -419,6 +421,21 @@ Users save destinations once on the “Where alerts go” page, switch some on f
 SES checks the sending domain through three DNS records, which the Owner adds where the domain’s DNS is. SES starts in a sandbox that sends only to verified addresses or domains. That is enough for one user on that domain; sharing the app needs AWS approval to leave the sandbox.
 
 The email Lambda runs the price checker’s package with a setting that makes it the email channel, so there’s still one package to build. Each delivery is sent once, even if SNS hands it over twice. A failed send is tried twice more, then kept in a dead-letter queue for 14 days. A person with no verified address is marked as failed and not tried again, because the alert is still in the tray.
+
+### Browser notifications
+
+These use the browser’s own push service, so there’s no new supplier and nothing to pay.
+
+- **One switch per person.** “Browser” is a single destination, like email. Its switch on “Where alerts go” turns every browser on or off at once, at any time, and a product can choose it like any other destination. It starts off.
+- **Off means off straight away.** The switch is checked again just before sending, so an alert already on its way isn’t shown.
+- **Each browser is added once.** The browser asks for permission only after someone presses a button, never when a page loads. Each one is listed with a name and can be removed, with undo.
+- **A blocked browser is explained.** Pounce can’t ask again once someone has refused, so it says how to allow it in the browser’s settings.
+- **iPhones and iPads** only allow this once Pounce is added to the home screen, so Pounce needs an app manifest and says how to do it.
+- **Browsers that have gone** are removed when their push service says so.
+
+Each browser gives Pounce an address to send to. It’s encrypted like a Discord webhook, and never logged or returned by the API. Pounce only sends to the push services of the main browsers, so a made-up address can’t make it call somewhere else. The messages are encrypted so the push service can’t read them. The signing key is kept in Parameter Store.
+
+The service worker only shows notifications and opens the product when one is pressed. It doesn’t keep copies of the site, so nobody is left on an old version.
 
 ### Notification tray
 
@@ -547,7 +564,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 | Risk | Why it matters | What to do |
 | --- | --- | --- |
 | Canopy may not have Amazon's permission, or may not allow stored prices | Its site and terms mention neither, and the design needs a licensed source with price history | Agreed on 19 December 2026. If Canopy's position changes, turn it off by removing its key |
-| No tested source covers other UK shops | Without one, version one only compares Amazon prices and manual entries | Accepted for version one. Finding another source is in the backlog |
+| No tested source covers other UK shops | Without one, version one only compares Amazon prices and manual entries | Accepted for version one. Finding another source is in milestone 9 |
 | DSQL needs hand-written migrations and custom setup | A mistake, or an EF Core upgrade, could break deployments | Run the migrations against DSQL before each release, and recheck the setup on every upgrade |
 | DSQL migrations aren’t atomic | Each schema change commits separately, so a failure can leave one half applied | Keep migrations small and make every statement safe to run again |
 | Scope keeps growing | Version one is already sizeable | New ideas go to the backlog unless version one can’t work without them |
@@ -558,7 +575,7 @@ Two risks could change the design, and both can be tested cheaply before the mai
 
 ## Work plan
 
-Six milestones take version one from proving the risks to a usable app. A seventh then gives it its own address. Each task below is sized to become one GitHub issue.
+Six milestones take version one from proving the risks to a usable app. A seventh then gives it its own address. The eighth and ninth build on version one. Each task below is sized to become one GitHub issue.
 
 ### 1. Prove the risks
 
@@ -642,10 +659,26 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 
 **Done when** the Owner can sign in at `pounce.darker.software`. The Owner signed in and out there on 28 December 2026.
 
+### 8. More ways to get alerts
+
+- [ ] Paste a Discord webhook address, as another named channel
+- [ ] Add and remove browsers for notifications, including on iPhones and iPads
+- [ ] Send alerts to browsers, with one switch per person, per-product choices and “Send test”
+
+**Done when** an alert reaches a pasted Discord webhook and a browser with Pounce closed, and switching Browser off stops them straight away.
+
+### 9. More shops
+
+- [ ] Find a price source for UK shops other than Amazon, and check its cost and terms
+- [ ] Add it behind the existing price source interfaces, with its own limits
+- [ ] Apply shop group rules, with groups loaded from configuration
+
+The first task may find nothing suitable. If so, the other two wait and the Owner decides what to do next.
+
+**Done when** one product shows prices checked automatically from two different shops.
+
 ### Backlog
 
-- [ ] Find and add a price source for shops other than Amazon
-- [ ] Apply shop group rules, with groups loaded from configuration, once there's a second shop
 - [ ] Rules for lowest in N days and percentage below usual price
 - [ ] Slow paid checks at 80%, and estimate cost when adding a watch
 - [ ] Spend chart and forecast
