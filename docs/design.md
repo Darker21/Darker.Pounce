@@ -640,7 +640,7 @@ The certificate was requested by hand, because CloudFront needs it in Virginia a
 
 Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker.software`'s DNS moves to Cloudflare, so the address stays the same and the home lab's own domain is never used or published.
 
-**Done when** the Owner can sign in at `pounce.darker.software`.
+**Done when** the Owner can sign in at `pounce.darker.software`. The Owner signed in and out there on 28 December 2026.
 
 ### Backlog
 

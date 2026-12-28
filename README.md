@@ -44,7 +44,7 @@ These are designs, not working pages. The products and prices are examples.
 | 4. Adding and managing watches | Done |
 | 5. Alerts | Done |
 | 6. Budgets and undo | Done |
-| 7. Own domain name | Planned |
+| 7. Own domain name | Done |
 
 The [work plan](docs/design.md#work-plan) lists the tasks in each one.
 
