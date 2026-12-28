@@ -223,7 +223,7 @@ Pounce meets **WCAG 2.2 level AA** in light and dark mode. A page that doesn't i
 - Always give it a label that says what is happening. The cat alone says nothing to a screen reader, or to someone with reduced motion turned on, who sees it sitting still.
 - It counts as the companion's one appearance on a page, so never show it beside another companion.
 - 96px wide by default, 64px at the smallest. Never recolour it or change its timing.
-- For the start screen, put `wwwroot/brand/loader/pounce-loader.svg` inside `<div class="pounce-boot" role="status">` in `index.html`, with `<p>Loading Pounce</p>` under it.
+- The start screen in `index.html` and `PounceLoader` both show `wwwroot/brand/loader/pounce-loader.svg` as an image. Its colours are inside the file, because an image can't use the theme. If `Primary` changes, change them too.
 
 ### Empty and error
 

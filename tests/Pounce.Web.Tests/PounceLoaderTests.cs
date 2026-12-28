@@ -10,7 +10,7 @@ public sealed class PounceLoaderTests : WebTest
         var loader = Render<PounceLoader>(set => set.Add(l => l.Label, "Searching 3 shops"));
 
         Assert.Equal("Searching 3 shops", loader.Find("[role=status]").TextContent.Trim());
-        Assert.Equal("true", loader.Find("svg").GetAttribute("aria-hidden"));
+        Assert.Equal("", loader.Find("img").GetAttribute("alt"));
         Assert.Contains("96px", loader.Find("[role=status]").GetAttribute("style"));
     }
 
