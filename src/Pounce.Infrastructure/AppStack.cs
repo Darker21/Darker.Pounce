@@ -142,6 +142,8 @@ public sealed class AppStack : Stack
         api.AddRoutes(new AddRoutesOptions { Path = "/api/health", Methods = [HttpMethod.GET], Integration = integration });
 
         _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{props.Data.WebsiteDomain}" });
+        // GitHub isn't in the UK, so its deployment check can't reach the API through the website.
+        _ = new CfnOutput(this, "ApiAddress", new CfnOutputProps { Value = api.ApiEndpoint });
     }
 
     /// <summary>Cognito only signs people out to an address it already knows, so both places must match.</summary>
@@ -321,6 +323,8 @@ public sealed class AppStack : Stack
             MinimumProtocolVersion = SecurityPolicyProtocol.TLS_V1_2_2021,
             DefaultRootObject = "index.html",
             PriceClass = PriceClass.PRICE_CLASS_100,
+            // Everyone else gets a 403, which the Deploy workflow's last check expects.
+            GeoRestriction = GeoRestriction.Allowlist("GB"),
             DefaultBehavior = new BehaviorOptions
             {
                 Origin = S3BucketOrigin.WithOriginAccessControl(files),
