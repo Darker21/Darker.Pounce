@@ -33,6 +33,8 @@ public sealed class Stacks : IDisposable
     {
         var app = new App();
         app.Node.SetContext("emailDomain", "example.com");
+        app.Node.SetContext("websiteDomain", "pounce.example");
+        app.Node.SetContext("certificateId", "made-up");
         return app;
     }
 
@@ -87,7 +89,8 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     [Fact]
     public void Invitation_email_links_to_the_website_and_keeps_the_password_apart()
     {
-        var email = InvitationEmail("https://pounce.example");
+        var pool = Assert.Single(Stacks.Find(stacks.Data, "AWS::Cognito::UserPool"));
+        var email = (string)pool["AdminCreateUserConfig"]!["InviteMessageTemplate"]!["EmailMessage"]!;
 
         Assert.Contains("<a href=\"https://pounce.example\">https://pounce.example</a>", email);
         Assert.Contains("{username}", email);
@@ -96,20 +99,25 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
-    public void Invitation_email_leaves_out_the_link_until_there_is_a_website()
+    public void Site_and_sign_in_use_the_domain_name()
     {
-        var email = InvitationEmail(null);
+        var site = Assert.Single(Stacks.Find(stacks.App, "AWS::CloudFront::Distribution"))["DistributionConfig"]!;
+        Assert.Equal("pounce.example", (string?)Assert.Single(site["Aliases"]!.AsArray()));
+        // CloudFront refuses certificates from anywhere but Virginia.
+        Assert.Contains("acm:us-east-1:111111111111:certificate/made-up", site["ViewerCertificate"]!["AcmCertificateArn"]!.ToJsonString());
 
-        Assert.DoesNotContain("<a", email);
-        Assert.Contains("{####}", email);
+        var signIn = Assert.Single(Stacks.Find(stacks.App, "AWS::Cognito::UserPoolClient"));
+        Assert.Equal("https://pounce.example/authentication/login-callback", (string?)Assert.Single(signIn["CallbackURLs"]!.AsArray()));
+        Assert.Equal("https://pounce.example/authentication/logged-out", (string?)Assert.Single(signIn["LogoutURLs"]!.AsArray()));
     }
 
-    private static string InvitationEmail(string? websiteAddress)
+    [Fact]
+    public void Links_to_the_old_address_go_to_the_domain_name()
     {
-        var app = Stacks.NewApp();
-        if (websiteAddress is not null) app.Node.SetContext("websiteAddress", websiteAddress);
-        var data = Template.FromStack(new DataStack(app, "Data", new StackProps()));
-        return (string)Assert.Single(Stacks.Find(data, "AWS::Cognito::UserPool"))["AdminCreateUserConfig"]!["InviteMessageTemplate"]!["EmailMessage"]!;
+        var code = (string)Assert.Single(Stacks.Find(stacks.App, "AWS::CloudFront::Function"))["FunctionCode"]!;
+
+        Assert.Contains("request.headers.host.value !== 'pounce.example'", code);
+        Assert.Contains("'https://pounce.example' + request.uri", code);
     }
 
     [Fact]
@@ -339,7 +347,7 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
         }
         var api = Stacks.Find(stacks.App, "AWS::Lambda::Function").Single(f => (string?)f["Handler"] == "Pounce.Api")["Environment"]!["Variables"]!;
         Assert.Equal("/pounce/discord-client-secret", (string?)api["Discord__ClientSecretParameter"]);
-        Assert.EndsWith("/alerts/discord", (string?)api["Discord__RedirectAddress"]);
+        Assert.Equal("https://pounce.example/alerts/discord", (string?)api["Discord__RedirectAddress"]);
     }
 
     private string Allowed(string rolePrefix) =>

@@ -632,9 +632,11 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 
 Pounce moves from its CloudFront address to `pounce.darker.software`. The name's DNS is at DigitalOcean.
 
-- [ ] Allow certificate requests in AWS's Virginia region, which the AWS organisation blocks and CloudFront needs
-- [ ] Request the free certificate and add its two DNS records
-- [ ] Use the new address for the site, sign-in, sign-out and the invitation email
+- [x] Allow certificate requests in AWS's Virginia region, which the AWS organisation blocks and CloudFront needs
+- [x] Request the free certificate and add its two DNS records
+- [x] Use the new address for the site, sign-in, sign-out and the invitation email
+
+The certificate was requested by hand, because CloudFront needs it in Virginia and the stacks are in London. `cdk.json` holds its ID. It renews itself while its DNS record stays. CloudFront's own address sends people to the new one, so old links still work.
 
 Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker.software`'s DNS moves to Cloudflare, so the address stays the same and the home lab's own domain is never used or published.
 

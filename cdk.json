@@ -2,7 +2,8 @@
   "app": "dotnet run --project src/Pounce.Infrastructure",
   "output": "artifacts/cdk.out",
   "context": {
-    "websiteAddress": "https://d8r37cgx9jocf.cloudfront.net",
+    "websiteDomain": "pounce.darker.software",
+    "certificateId": "2b69fb77-8cf3-49fb-95f9-fb8fc928f6bb",
     "emailDomain": "darker.software",
     "discordClientId": "1584349838978322612",
     "@aws-cdk/core:defaultCrossStackReferences": "strong",

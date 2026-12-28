@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Amazon.CDK;
 using Amazon.CDK.AWS.Apigatewayv2;
+using Amazon.CDK.AWS.CertificateManager;
 using Amazon.CDK.AWS.CloudFront;
 using Amazon.CDK.AWS.CloudFront.Origins;
 using Amazon.CDK.AWS.Cognito;
@@ -110,8 +111,8 @@ public sealed class AppStack : Stack
             {
                 Flows = new OAuthFlows { AuthorizationCodeGrant = true },
                 Scopes = [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
-                CallbackUrls = [$"https://{website.DistributionDomainName}/authentication/login-callback"],
-                LogoutUrls = [$"https://{website.DistributionDomainName}/authentication/logged-out"],
+                CallbackUrls = [$"https://{props.Data.WebsiteDomain}/authentication/login-callback"],
+                LogoutUrls = [SignedOutAddress],
             },
         });
 
@@ -140,8 +141,11 @@ public sealed class AppStack : Stack
         });
         api.AddRoutes(new AddRoutesOptions { Path = "/api/health", Methods = [HttpMethod.GET], Integration = integration });
 
-        _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{website.DistributionDomainName}" });
+        _ = new CfnOutput(this, "WebsiteAddress", new CfnOutputProps { Value = $"https://{props.Data.WebsiteDomain}" });
     }
+
+    /// <summary>Cognito only signs people out to an address it already knows, so both places must match.</summary>
+    private string SignedOutAddress => $"https://{_props.Data.WebsiteDomain}/authentication/logged-out";
 
     private Function AddEmailChannel(Topic alerts)
     {
@@ -168,7 +172,7 @@ public sealed class AppStack : Stack
         foreach (var function in new[] { apiFunction, discord, priceChecker })
             function.AddEnvironment("Discord__KeyId", key.KeyArn);
         apiFunction.AddEnvironment("Discord__ClientId", Node.TryGetContext("discordClientId") as string ?? "");
-        apiFunction.AddEnvironment("Discord__RedirectAddress", $"{Node.TryGetContext("websiteAddress") as string}/alerts/discord");
+        apiFunction.AddEnvironment("Discord__RedirectAddress", $"https://{_props.Data.WebsiteDomain}/alerts/discord");
         apiFunction.AddEnvironment("Discord__ClientSecretParameter", DiscordSecret);
         apiFunction.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
         {
@@ -187,7 +191,7 @@ public sealed class AppStack : Stack
         var failed = new Queue(this, $"{channel}DeadLetters", new QueueProps { RetentionPeriod = Duration.Days(14), EnforceSSL = true });
         var function = AddFunction(channel, "Pounce.PriceChecker", "price-checker", Duration.Seconds(30), deadLetters: failed);
         function.AddEnvironment("Channel", channel);
-        function.AddEnvironment("Website__Address", Node.TryGetContext("websiteAddress") as string ?? "");
+        function.AddEnvironment("Website__Address", $"https://{_props.Data.WebsiteDomain}");
         alerts.AddSubscription(new LambdaSubscription(function, new LambdaSubscriptionProps
         {
             FilterPolicy = new Dictionary<string, SubscriptionFilter>
@@ -284,13 +288,16 @@ public sealed class AppStack : Stack
     private Distribution AddWebsite(HttpApi api, Bucket files)
     {
         // Sends addresses such as /budget to the app. CloudFront's error pages would do this too, but
-        // they'd also replace the API's own 403 and 404 answers.
+        // they'd also replace the API's own 403 and 404 answers. Sign-in only works at Pounce's own address, so
+        // links to CloudFront's address go there.
         var routes = new Amazon.CDK.AWS.CloudFront.Function(this, "AppRoutes", new Amazon.CDK.AWS.CloudFront.FunctionProps
         {
             Runtime = FunctionRuntime.JS_2_0,
-            Code = FunctionCode.FromInline("""
+            Code = FunctionCode.FromInline($$"""
                 function handler(event) {
                   var request = event.request;
+                  if (request.headers.host.value !== '{{_props.Data.WebsiteDomain}}')
+                    return { statusCode: 302, headers: { location: { value: 'https://{{_props.Data.WebsiteDomain}}' + request.uri } } };
                   if (!request.uri.split('/').pop().includes('.')) request.uri = '/index.html';
                   return request;
                 }
@@ -302,6 +309,16 @@ public sealed class AppStack : Stack
         return new Distribution(this, "Website", new DistributionProps
         {
             Comment = "Pounce",
+            DomainNames = [_props.Data.WebsiteDomain],
+            // CloudFront only takes certificates from Virginia. It was requested by hand, because this stack is in London.
+            Certificate = Certificate.FromCertificateArn(this, "Certificate", FormatArn(new ArnComponents
+            {
+                Service = "acm",
+                Region = "us-east-1",
+                Resource = "certificate",
+                ResourceName = (string)Node.GetContext("certificateId"),
+            })),
+            MinimumProtocolVersion = SecurityPolicyProtocol.TLS_V1_2_2021,
             DefaultRootObject = "index.html",
             PriceClass = PriceClass.PRICE_CLASS_100,
             DefaultBehavior = new BehaviorOptions
@@ -374,7 +391,6 @@ public sealed class AppStack : Stack
     {
         var provider = _props.Data.Users.UserPoolProviderUrl;
         var signIn = _props.Data.SignInAddress.BaseUrl();
-        var signedOut = $"https://{website.DistributionDomainName}/authentication/logged-out";
         var settings = new Dictionary<string, object>
         {
             ["login"] = new Dictionary<string, object>
@@ -392,7 +408,7 @@ public sealed class AppStack : Stack
             ["token_endpoint"] = $"{signIn}/oauth2/token",
             ["userinfo_endpoint"] = $"{signIn}/oauth2/userInfo",
             ["jwks_uri"] = $"{provider}/.well-known/jwks.json",
-            ["end_session_endpoint"] = $"{signIn}/logout?client_id={client.UserPoolClientId}&logout_uri={signedOut}",
+            ["end_session_endpoint"] = $"{signIn}/logout?client_id={client.UserPoolClientId}&logout_uri={SignedOutAddress}",
         };
         _ = new BucketDeployment(this, "UploadWebsite", new BucketDeploymentProps
         {
