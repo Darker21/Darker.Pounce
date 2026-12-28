@@ -626,7 +626,7 @@ Six milestones take version one from proving the risks to a usable app. A sevent
 - [x] Alert Owners when a source's monthly requests run low or run out
 - [x] Purge watches 30 days after they were stopped
 
-**Done when** the Owner can change a budget and undo it from the site.
+**Done when** the Owner can change a budget and undo it from the site. The Owner did both on the live site on 28 December 2026.
 
 ### 7. Own domain name
 
