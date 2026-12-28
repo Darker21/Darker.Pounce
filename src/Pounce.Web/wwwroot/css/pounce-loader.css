@@ -1,0 +1,62 @@
+/* The companion cat loader and the start screen. Load after pounce.css. */
+
+/* Text only screen readers hear. */
+.pounce-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The cat's colours and movement are in brand/loader/pounce-loader.svg. */
+.pounce-loader-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.pounce-loader-wrap .pounce-loader {
+    display: block;
+    width: var(--pounce-loader-width, 96px);
+    min-width: 64px;
+    aspect-ratio: 1;
+}
+
+.pounce-loader-label {
+    color: var(--mud-palette-text-secondary);
+    font-size: var(--mud-typography-body2-size);
+    line-height: var(--mud-typography-body2-lineheight);
+}
+
+.pounce-loader-delay {
+    animation: pounce-loader-in .2s ease-out .4s both;
+}
+
+@keyframes pounce-loader-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* Before Blazor starts there is no theme, so the start screen picks its own colours. */
+.pounce-boot {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #F3F6F7;
+    font: 400 .9375rem/1.5 Nunito, sans-serif;
+}
+
+.pounce-boot p { margin: 0; color: #48606A; }
+
+@media (prefers-color-scheme: dark) {
+    .pounce-boot { background: #0D1619; }
+    .pounce-boot p { color: #A7BAC2; }
+}

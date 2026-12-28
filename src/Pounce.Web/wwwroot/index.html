@@ -8,18 +8,23 @@
     <title>Pounce</title>
     <base href="/" />
     <link rel="preload" id="webassembly" />
+    <link rel="preload" href="brand/loader/pounce-loader.svg" as="image" type="image/svg+xml" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
     <link href="css/pounce.css" rel="stylesheet" />
+    <link href="css/pounce-loader.css" rel="stylesheet">
     <script type="importmap"></script>
 </head>
 
 <body>
     <div id="app">
-        <p class="pounce-loading" role="status">Loading Pounce</p>
+        <div class="pounce-boot" role="status">
+            <img src="brand/loader/pounce-loader.svg" width="96" height="96" alt="" />
+            <p>Loading Pounce</p>
+        </div>
     </div>
 
     <div id="blazor-error-ui" role="alert">

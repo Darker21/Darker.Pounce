@@ -1,0 +1,19 @@
+@* The companion cat loader: its eyes spin to dollar signs and its tail flicks. When to use it: docs/brand-guidelines.md, section 6. *@
+<div class="pounce-loader-wrap@(Delay ? " pounce-loader-delay" : "")" role="status" style="--pounce-loader-width:@Width">
+    <img class="pounce-loader" src="brand/loader/pounce-loader.svg" alt="" />
+    <span class="@(ShowLabel ? "pounce-loader-label" : "pounce-sr-only")">@Label</span>
+</div>
+
+@code {
+    /// <summary>What is happening, such as "Searching 3 shops". Always read out by screen readers.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "Loading";
+
+    /// <summary>Show the label under the cat. Hide it only when the same words are already next to the loader.</summary>
+    [Parameter] public bool ShowLabel { get; set; } = true;
+
+    /// <summary>Width of the cat. 64px is the smallest allowed.</summary>
+    [Parameter] public string Width { get; set; } = "96px";
+
+    /// <summary>Wait 400ms before appearing, so quick loads don't flash the cat.</summary>
+    [Parameter] public bool Delay { get; set; } = true;
+}

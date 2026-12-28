@@ -25,6 +25,7 @@ The [sample screens](screens) show the rules in use. Their products and prices a
 | Icon: the P | App icon, avatar, anywhere the word won't fit | `icon` |
 | Small icon: the P without its pupil | Anything under 32px, such as a 16px favicon | `icon-small` |
 | Companion: the cat on the price line | Moments inside the app (see below) | `companion` |
+| Loader: the companion with spinning eyes | Waits (see section 6) | `loader` |
 
 - Use the `light` file on light backgrounds and the `dark` file on dark ones. Use `black` or `white` only where colour isn't possible, such as a Discord webhook avatar or print.
 - Show the logo at least 32px tall. Below that, use the icon.
@@ -209,9 +210,23 @@ Pounce meets **WCAG 2.2 level AA** in light and dark mode. A page that doesn't i
 - Use the neutral toast (`Severity.Normal`) for undo. Keep the coloured ones for real results and failures.
 - Don't put anything in a toast that the person needs to keep. Use `MudAlert` on the page.
 
-### Loading, empty and error
+### Loading
 
-- Keep the layout steady with skeletons rather than a full-page spinner.
+| Wait | Show |
+| --- | --- |
+| Under a second | Nothing |
+| Content whose layout is known, such as the watch list | `MudSkeleton` in the shape of the content |
+| The app starting, or a wait of a second or more with no known layout, such as searching shops | The companion loader, `<PounceLoader Label="Searching 3 shops" />` |
+| Inside a button or a space under 64px wide | `MudProgressCircular`, small and indeterminate |
+
+- The loader is the companion cat. Its eyes spin like slot reels and land on dollar signs, then spin back, while its tail flicks. One loop takes 3.2 seconds.
+- Always give it a label that says what is happening. The cat alone says nothing to a screen reader, or to someone with reduced motion turned on, who sees it sitting still.
+- It counts as the companion's one appearance on a page, so never show it beside another companion.
+- 96px wide by default, 64px at the smallest. Never recolour it or change its timing.
+- The start screen in `index.html` and `PounceLoader` both show `wwwroot/brand/loader/pounce-loader.svg` as an image. Its colours are inside the file, because an image can't use the theme. If `Primary` changes, change them too.
+
+### Empty and error
+
 - An empty list says what will appear and offers the action that fills it.
 - A failure says what went wrong and what to do next. Keep technical details in the logs.
 
@@ -250,6 +265,7 @@ In `wwwroot/index.html`, set `<html lang="en-GB">` and load the styles in this o
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet">
 <link href="css/pounce.css" rel="stylesheet">
+<link href="css/pounce-loader.css" rel="stylesheet">
 ```
 
 In the main layout, use the theme and follow the device's light or dark setting until the person chooses:
