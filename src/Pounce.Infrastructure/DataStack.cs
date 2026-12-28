@@ -20,6 +20,9 @@ public sealed class DataStack : Stack
     /// <summary>Alerts are emailed from this domain. Replacing it would need new DNS records.</summary>
     public EmailIdentity EmailDomain { get; }
 
+    /// <summary>Where people open Pounce. Its DNS records and certificate are set up by hand.</summary>
+    public string WebsiteDomain { get; }
+
     /// <summary>Encrypts Discord webhook addresses. Losing it would lose every connection, so it's kept.</summary>
     public Key WebhookKey { get; }
 
@@ -31,6 +34,7 @@ public sealed class DataStack : Stack
         Database = new CfnCluster(this, "Database", new CfnClusterProps { DeletionProtectionEnabled = true });
         Database.ApplyRemovalPolicy(RemovalPolicy.RETAIN);
 
+        WebsiteDomain = (string)Node.GetContext("websiteDomain");
         Users = new UserPool(this, "Users", new UserPoolProps
         {
             UserPoolName = "Pounce",
@@ -40,7 +44,7 @@ public sealed class DataStack : Stack
             UserInvitation = new UserInvitationConfig
             {
                 EmailSubject = "Your Pounce account is ready",
-                EmailBody = InvitationEmail(Node.TryGetContext("websiteAddress") as string),
+                EmailBody = InvitationEmail($"https://{WebsiteDomain}"),
             },
             SignInAliases = new SignInAliases { Email = true },
             SignInCaseSensitive = false,
@@ -89,12 +93,10 @@ public sealed class DataStack : Stack
     }
 
     /// <summary>Cognito replaces {username} and {####}, the temporary password.</summary>
-    private static string InvitationEmail(string? websiteAddress)
+    private static string InvitationEmail(string websiteAddress)
     {
-        // The website is created after this stack, so a brand new AWS account has no address to link to yet.
-        var link = websiteAddress is null ? "" : $"<p>Sign in at <a href=\"{websiteAddress}\">{websiteAddress}</a></p>";
         return "<p>You can now use Pounce to watch product prices.</p>"
-            + link
+            + $"<p>Sign in at <a href=\"{websiteAddress}\">{websiteAddress}</a></p>"
             + "<p>Email address: {username}</p>"
             + "<p>Temporary password, which lasts 7 days:</p>"
             + "<pre style=\"font-size: 18px\">{####}</pre>"
