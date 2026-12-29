@@ -66,7 +66,7 @@ Everything runs in London (`eu-west-2`), in two stacks:
 - **`PounceData`** holds the database and user accounts. It's protected from deletion.
 - **`PounceApp`** holds the website, API, price checker and schedule. Any of it can be rebuilt.
 
-CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so the browser sees one address. API Gateway refuses anyone who isn't signed in, except on `/api/health`, and the API then checks roles. The API and price checker sign in to the database as `pounce`, a user that can read and write rows but can't change tables.
+CloudFront serves the site and passes `/api/*` to an API Gateway HTTP API, so the browser sees one address. CloudFront only answers visitors in the UK, so Pounce can't be opened from abroad, but alerts still arrive. API Gateway refuses anyone who isn't signed in, except on `/api/health`, and the API then checks roles. The API and price checker sign in to the database as `pounce`, a user that can read and write rows but can't change tables.
 
 ### Build and deploy
 

@@ -67,6 +67,8 @@ jobs:
         if: inputs.action == 'deploy'
         run: |
           site=$(jq -er '.PounceApp.WebsiteAddress' outputs.json)
-          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors -o /dev/null "$site/"
-          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$site/api/health" | jq -e '.status == "ok"'
+          api=$(jq -er '.PounceApp.ApiAddress' outputs.json)
+          # The site only answers the UK, and GitHub is usually elsewhere. A missing page is a 403 too, so check the words.
+          curl -sS --retry 10 --retry-delay 6 --retry-all-errors "$site/" | grep -E '<title>Pounce|block access from your country'
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$api/api/health" | jq -e '.status == "ok"'
           echo "Deployed to $site" >> "$GITHUB_STEP_SUMMARY"

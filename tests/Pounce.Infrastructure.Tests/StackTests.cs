@@ -112,6 +112,16 @@ public class StackTests(Stacks stacks) : IClassFixture<Stacks>
     }
 
     [Fact]
+    public void Site_only_answers_visitors_in_the_uk()
+    {
+        var site = Assert.Single(Stacks.Find(stacks.App, "AWS::CloudFront::Distribution"))["DistributionConfig"]!;
+        var limit = site["Restrictions"]!["GeoRestriction"]!;
+
+        Assert.Equal("whitelist", (string?)limit["RestrictionType"]);
+        Assert.Equal("GB", (string?)Assert.Single(limit["Locations"]!.AsArray()));
+    }
+
+    [Fact]
     public void Links_to_the_old_address_go_to_the_domain_name()
     {
         var code = (string)Assert.Single(Stacks.Find(stacks.App, "AWS::CloudFront::Function"))["FunctionCode"]!;
