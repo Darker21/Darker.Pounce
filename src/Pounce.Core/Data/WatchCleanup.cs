@@ -1,9 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Pounce.Core.Alerts;
 
 namespace Pounce.Core.Data;
 
-/// <summary>Deletes watches for good once they've been stopped for long enough. Runs after each round of checks.</summary>
+/// <summary>
+/// Deletes watches for good once they've been stopped for long enough, and browsers once removing them can't be undone.
+/// Runs after each round of checks.
+/// </summary>
 public sealed class WatchCleanup(IPounceDatabase databases, TimeProvider clock, ILogger<WatchCleanup> logger)
 {
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
@@ -14,6 +18,9 @@ public sealed class WatchCleanup(IPounceDatabase databases, TimeProvider clock, 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         await using var database = await databases.ConnectAsync(cancellationToken);
+        var undoable = clock.GetUtcNow() - DiscordCleanup.UndoTime;
+        await database.NotificationBrowsers.Where(b => b.RemovedAt < undoable).ExecuteDeleteAsync(cancellationToken);
+
         var before = clock.GetUtcNow() - KeptFor;
         // Everyone's, but each is then deleted by its owner's ID as well as its own.
         var old = await database.ProductWatches.Where(w => w.StoppedAt < before)

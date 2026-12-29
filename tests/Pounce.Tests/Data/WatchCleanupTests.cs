@@ -68,6 +68,22 @@ public abstract class WatchCleanupTests(TestDatabase database) : IAsyncLifetime
         Assert.Equal((2, 1, 1), (await connected.Users.CountAsync(Stop), await connected.Listings.CountAsync(Stop), await connected.PricePoints.CountAsync(Stop)));
     }
 
+    [Fact]
+    public async Task Browsers_are_deleted_once_removing_them_can_no_longer_be_undone()
+    {
+        await BrowserAsync("old", Now.AddSeconds(-61));
+        await BrowserAsync("recent", Now.AddSeconds(-59));
+        await BrowserAsync("added", null);
+
+        await RunAsync();
+
+        await using var connected = await database.ConnectAsync(Stop);
+        Assert.Equal(["added", "recent"], await connected.NotificationBrowsers.Select(b => b.Name).Order().ToListAsync(Stop));
+
+        Task BrowserAsync(string name, DateTimeOffset? removedAt) => SaveAsync(
+            new NotificationBrowser { OwnerId = Guid.NewGuid(), Name = name, Settings = "locked", CreatedAt = Now.AddDays(-1), RemovedAt = removedAt });
+    }
+
     private async Task RunAsync() => await new WatchCleanup(database, new StoppedClock(), NullLogger<WatchCleanup>.Instance).RunAsync(Stop);
 
     /// <summary>A watch belonging to someone new, with one of everything a watch can have.</summary>

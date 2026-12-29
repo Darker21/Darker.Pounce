@@ -1,0 +1,137 @@
+@* The browsers a person gets notifications in. Shows nothing until the Owner has set up signing. *@
+@inject INotificationBrowsers Browsers
+@inject IThisBrowser Browser
+@inject ISnackbar Toasts
+
+@if (_list?.PublicKey is not null && _state is not null)
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 pa-sm-6 mb-6">
+        <MudText Typo="Typo.h3" HtmlTag="h2" Class="mb-2">Browser</MudText>
+        <MudText>Notifications on your computer or phone, even when Pounce is closed. Add each browser you want them in.</MudText>
+        <div role="alert">
+            @if (_problem is not null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-4">@_problem</MudAlert>
+            }
+        </div>
+        @if (_list.Browsers.Count > 0)
+        {
+            <ul class="mt-4" aria-label="Your browsers">
+                @foreach (var browser in _list.Browsers)
+                {
+                    <li @key="browser.Id" class="d-flex flex-wrap align-center justify-space-between gap-2 mb-2">
+                        <MudText HtmlTag="span">@browser.Name@(browser.Id == _state.AddedId ? " (this one)" : "")</MudText>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" DropShadow="false" OnClick="() => RemoveAsync(browser)"
+                                   aria-label="@($"Remove {browser.Name}")">Remove</MudButton>
+                    </li>
+                }
+            </ul>
+        }
+        <div role="status" tabindex="-1" @ref="_status">
+            @if (_adding)
+            {
+                <MudText Class="mt-4">Adding this browser. The first time can take a minute.</MudText>
+            }
+            else if (_done is not null)
+            {
+                <MudText Class="mt-4" Color="Color.Success">@_done</MudText>
+            }
+        </div>
+        @if (_list.Browsers.Any(b => b.Id == _state.AddedId))
+        {
+            // Nothing more to do here.
+        }
+        else if (_state.Support == "ready")
+        {
+            <MudButton @ref="_add" Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" Class="mt-4" OnClick="AddAsync">Add this browser</MudButton>
+        }
+        else
+        {
+            <MudText Class="mt-4">@(_state.Support switch
+            {
+                "blocked" => "Notifications from Pounce are blocked in this browser. Allow them in the browser’s settings for this site, then reload the page.",
+                "home-screen" => "On an iPhone or iPad, Pounce must be on your home screen first. Press Share, then Add to Home Screen. Open Pounce from there and come back to this page.",
+                _ => "This browser can’t show notifications from Pounce. Try an up-to-date Chrome, Edge, Firefox or Safari, and not a private window.",
+            })</MudText>
+        }
+    </MudPaper>
+}
+
+@code {
+    private BrowserList? _list;
+    private BrowserState? _state;
+    private string? _problem, _done;
+    private bool _busy, _adding, _focusAdd, _focusStatus;
+    private MudButton? _add;
+    private ElementReference _status;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The button they pressed has gone, so give the keyboard somewhere to be.
+        if (_focusStatus || (_focusAdd && _add is null))
+        {
+            (_focusStatus, _focusAdd) = (false, false);
+            await _status.FocusAsync();
+        }
+        else if (_focusAdd)
+        {
+            _focusAdd = false;
+            await _add!.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _list = await Browsers.ListAsync() ?? _list;
+        if (_list?.PublicKey is not null) _state = await Browser.StateAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (_busy) return;
+        (_busy, _problem, _done) = (true, null, null);
+        _adding = true;
+        // Ask first, because some browsers only allow it straight after a press.
+        var subscription = await Browser.SubscribeAsync(_list!.PublicKey!);
+        var saved = subscription is null ? null : await Browsers.AddAsync(_state!.Name, subscription);
+        if (saved is not null) await Browser.RememberAsync(saved.Id);
+        await LoadAsync();
+        (_busy, _adding) = (false, false);
+        if (saved is not null) (_done, _focusStatus) = ($"{saved.Name} added", true);
+        // A blocked browser has its own explanation.
+        else if (_state!.Support == "ready")
+            _problem = subscription is null
+                ? "This browser wasn’t added. Allow notifications when it asks. Private windows can’t be added."
+                : "Pounce couldn’t add this browser. Check your connection, then try again.";
+    }
+
+    private async Task RemoveAsync(AddedBrowser browser)
+    {
+        if (_busy) return;
+        (_busy, _problem, _done) = (true, null, null);
+        var done = await Browsers.RemoveAsync(browser.Id);
+        _busy = false;
+        if (!done)
+        {
+            _problem = $"Pounce couldn’t remove {browser.Name}. Check your connection, then try again.";
+            return;
+        }
+        await LoadAsync();
+        _focusAdd = true;
+        UndoToast.Show(Toasts, this, $"{browser.Name} removed", () => UndoAsync(browser));
+    }
+
+    private async Task UndoAsync(AddedBrowser browser)
+    {
+        if (!await Browsers.UndoRemoveAsync(browser.Id))
+        {
+            Toasts.Add("Pounce couldn’t undo that. Add the browser again if you still want notifications there");
+            return;
+        }
+        await LoadAsync();
+        (_done, _focusStatus) = ($"{browser.Name} is back", true);
+        StateHasChanged();
+    }
+}

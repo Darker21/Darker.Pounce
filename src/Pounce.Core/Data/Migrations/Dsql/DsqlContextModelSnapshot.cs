@@ -253,6 +253,44 @@ namespace Pounce.Core.Data.Migrations.Dsql
                     b.ToTable("listing", "pounce");
                 });
 
+            modelBuilder.Entity("Pounce.Core.Data.NotificationBrowser", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<string>("Settings")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("settings");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notification_browser");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_notification_browser_owner_id");
+
+                    b.ToTable("notification_browser", "pounce");
+                });
+
             modelBuilder.Entity("Pounce.Core.Data.NotificationDelivery", b =>
                 {
                     b.Property<Guid>("Id")

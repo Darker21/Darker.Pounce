@@ -24,6 +24,7 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
     public DbSet<NotificationDestination> NotificationDestinations => Set<NotificationDestination>();
     public DbSet<WatchDestination> WatchDestinations => Set<WatchDestination>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
+    public DbSet<NotificationBrowser> NotificationBrowsers => Set<NotificationBrowser>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -90,6 +91,7 @@ public abstract partial class PounceContext(DbContextOptions options) : DbContex
             destination.HasIndex(d => d.OwnerId);
             destination.Property(d => d.Type).HasConversion<string>();
         });
+        modelBuilder.Entity<NotificationBrowser>().HasIndex(browser => browser.OwnerId);
         // Not linked to alerts or destinations, so either can be deleted without waiting for these.
         modelBuilder.Entity<NotificationDelivery>(delivery =>
         {
