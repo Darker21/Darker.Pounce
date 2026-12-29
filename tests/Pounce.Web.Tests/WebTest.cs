@@ -112,6 +112,7 @@ public abstract class WebTest : BunitContext
     protected FakeAlerts Alerts { get; } = new();
     protected FakeDestinations Destinations { get; } = new();
     protected FakeBudgets Budgets { get; } = new();
+    protected FakeBrowsers Browsers { get; } = new() { Answer = new(null, []) };
 
     protected BunitNavigationManager Navigation => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
 
@@ -124,6 +125,8 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton<IAlertService>(Alerts);
         Services.AddSingleton<IAlertDestinations>(Destinations);
         Services.AddSingleton<IBudgetService>(Budgets);
+        Services.AddSingleton<INotificationBrowsers>(Browsers);
+        Services.AddSingleton<IThisBrowser>(Browsers);
     }
 
     /// <summary>What the browser tab would say.</summary>

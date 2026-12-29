@@ -27,6 +27,7 @@ public static class WebSetup
                 options.ProviderOptions.MetadataUrl = new Uri(site, metadata).ToString();
         });
         services.AddScoped<DraftStore>();
+        services.AddScoped<IThisBrowser, ThisBrowser>();
         foreach (var client in new[]
         {
             services.AddHttpClient<IAccountService, AccountService>(http => http.BaseAddress = api),
@@ -35,6 +36,7 @@ public static class WebSetup
             services.AddHttpClient<IAlertService, AlertService>(http => http.BaseAddress = api),
             services.AddHttpClient<IBudgetService, BudgetService>(http => http.BaseAddress = api),
             services.AddHttpClient<IAlertDestinations, AlertDestinations>(http => http.BaseAddress = api),
+            services.AddHttpClient<INotificationBrowsers, NotificationBrowsers>(http => http.BaseAddress = api),
         })
         {
             // The token only ever goes to our own API.

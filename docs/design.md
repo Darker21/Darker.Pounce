@@ -218,6 +218,7 @@ The data is relational and the volume is small: 200 listings checked four times 
 | `SourceUsage` | Source, billing period start, requests made | One row per source and billing period. Updated before each request to a source with a limit or a cost |
 | `NotificationDestination` | `OwnerId`, type, name, encrypted settings, default, enabled, disconnected at, whether its webhook was pasted, tested at | Discord's webhook address is encrypted with its own KMS key, tied to the owner |
 | `WatchDestination` | `OwnerId`, watch, destination | Only used when `ProductWatch.OwnDestinations` is true. Then no rows means only the bell |
+| `NotificationBrowser` | `OwnerId`, name, encrypted address and keys, removed at | One row for each browser added. Its address is encrypted like a webhook, and the row is deleted once removing it can’t be undone |
 | `Alert` | `OwnerId`, type, watch, listing, source, price, whether it includes delivery, created at, when it was routed to destinations, when an Owner passed it on, read at | `OwnerId` is who it's for. A blank `OwnerId` means every Owner, because roles live only in Cognito and the API decides who that is. Only price alerts have a price, and system alerts have no watch |
 | `NotificationDelivery` | `OwnerId`, alert, destination, status, attempts, sent at | Unique on alert and destination. Saved before it's published, so a failed publish is tried again |
 
@@ -433,7 +434,9 @@ These use the browser’s own push service, so there’s no new supplier and not
 - **iPhones and iPads** only allow this once Pounce is added to the home screen, so Pounce needs an app manifest and says how to do it.
 - **Browsers that have gone** are removed when their push service says so.
 
-Each browser gives Pounce an address to send to. It’s encrypted like a Discord webhook, and never logged or returned by the API. Pounce only sends to the push services of the main browsers, so a made-up address can’t make it call somewhere else. The messages are encrypted so the push service can’t read them. The signing key is kept in Parameter Store.
+Each browser gives Pounce an address to send to. It’s encrypted like a Discord webhook, and never logged or returned by the API. Pounce only sends to the push services of the main browsers, so a made-up address can’t make it call somewhere else. The messages are encrypted so the push service can’t read them. The signing key is kept in Parameter Store. Until its public half is set as `Browser:PublicKey`, the Browser section stays hidden.
+
+Adding a browser always gets it a new address. So if two people share a computer, only the last one to add it gets notifications there.
 
 The service worker only shows notifications and opens the product when one is pressed. It doesn’t keep copies of the site, so nobody is left on an old version.
 
@@ -521,10 +524,14 @@ Names are provisional. Every endpoint needs a signed-in user, and destructive on
 | `POST /product-watches/{id}/undo-stop` | Member | Put back a watch stopped in the last 60 seconds |
 | `GET /alert-destinations` | Member | Email and each Discord channel, which are defaults, and whether Discord can be connected |
 | `POST /alert-destinations/discord` | Member | Connect a Discord channel with the code Discord gave the browser, beside any connected before |
+| `POST /alert-destinations/discord/webhook` | Member | Add a Discord channel from a webhook address the person made |
 | `PUT /alert-destinations/{id}` | Member | Rename a Discord channel, or change whether a destination is a default |
 | `DELETE /alert-destinations/{id}` | Member | Disconnect a Discord channel |
 | `POST /alert-destinations/{id}/undo-disconnect` | Member | Reconnect a channel disconnected in the last 60 seconds |
 | `POST /alert-destinations/{id}/test` | Member | Send a test through the channel's own Lambda, at most once a minute for each destination |
+| `GET /browsers` | Member | The browsers added for notifications, and the public key a new one needs |
+| `POST /browsers` | Member | Add the browser being used |
+| `DELETE /browsers/{id}`, `POST /browsers/{id}/undo-remove` | Member | Remove a browser, or put back one removed in the last 60 seconds |
 | `GET /product-watches/{id}/alert-destinations` | Member | Where one product’s alerts go. Null means the defaults, and empty means only the bell |
 | `PUT /product-watches/{id}/alert-destinations` | Member | Choose where one product’s alerts go |
 | `GET /alerts` | Member | The user's latest alerts and unread count |
@@ -662,7 +669,7 @@ Cognito's sign-in page keeps its Amazon address. When Pounce moves home, `darker
 ### 8. More ways to get alerts
 
 - [x] Paste a Discord webhook address, as another named channel
-- [ ] Add and remove browsers for notifications, including on iPhones and iPads
+- [x] Add and remove browsers for notifications, including on iPhones and iPads
 - [ ] Send alerts to browsers, with one switch per person, per-product choices and “Send test”
 
 **Done when** an alert reaches a pasted Discord webhook and a browser with Pounce closed, and switching Browser off stops them straight away.
