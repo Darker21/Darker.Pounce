@@ -14,7 +14,33 @@ using Pounce.Tests.Data;
 namespace Pounce.Tests.Alerts;
 
 public sealed class PostgresAlertDestinationsTests(ApiFactory factory, PostgresTestDatabase database)
-    : AlertDestinationsTests(factory, database), IClassFixture<ApiFactory>, IClassFixture<PostgresTestDatabase>;
+    : AlertDestinationsTests(factory, database), IClassFixture<ApiFactory>, IClassFixture<PostgresTestDatabase>
+{
+    /// <summary>DSQL refuses the first save after the tables change. PostgreSQL can be made to give the same error.</summary>
+    [Fact]
+    public async Task Someone_new_can_paste_a_webhook_when_the_database_says_try_again()
+    {
+        await using var connected = await Database.ConnectAsync(TestContext.Current.CancellationToken);
+        // A sequence keeps counting when a save is refused, so only the first one is.
+        await connected.Database.ExecuteSqlRawAsync("""
+            CREATE SEQUENCE tries;
+            CREATE FUNCTION refuse_first() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF nextval('public.tries') = 1 THEN RAISE EXCEPTION 'try again' USING ERRCODE = '40001'; END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER refuse_first BEFORE INSERT ON pounce."user" FOR EACH ROW EXECUTE FUNCTION refuse_first();
+            """, TestContext.Current.CancellationToken);
+        try
+        {
+            Assert.Equal(HttpStatusCode.Created, (await PasteAsync("https://discord.com/api/webhooks/1/mine")).StatusCode);
+        }
+        finally
+        {
+            await connected.Database.ExecuteSqlRawAsync("DROP FUNCTION refuse_first CASCADE; DROP SEQUENCE tries;", CancellationToken.None);
+        }
+    }
+}
 
 public sealed class DsqlAlertDestinationsTests(ApiFactory factory, DsqlTestDatabase database)
     : AlertDestinationsTests(factory, database), IClassFixture<ApiFactory>, IClassFixture<DsqlTestDatabase>;
@@ -28,6 +54,8 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         public DateTimeOffset Now { get; set; } = new(2030, 1, 1, 9, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
     }
+
+    protected TestDatabase Database => database;
 
     private readonly Clock _clock = new();
     private readonly PretendDiscord _discord = new();
@@ -347,7 +375,7 @@ public abstract class AlertDestinationsTests(ApiFactory factory, TestDatabase da
         return (await response.Content.ReadFromJsonAsync<Created>(Stop))!.Id;
     }
 
-    private Task<HttpResponseMessage> PasteAsync(string? address) =>
+    protected Task<HttpResponseMessage> PasteAsync(string? address) =>
         Client().PostAsJsonAsync("/api/alert-destinations/discord/webhook", new { address }, Stop);
 
     private async Task<AlertDestinationList> ListAsync(string person = "person-1") =>

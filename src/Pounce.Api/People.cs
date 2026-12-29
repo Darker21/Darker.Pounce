@@ -9,8 +9,9 @@ internal static class People
     /// <returns>Their own ID, which everything they own is stored under.</returns>
     public static async Task<Guid> AddAsync(PounceContext database, string loginId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var added = await database.Database.ExecuteSqlAsync(
-            $"INSERT INTO pounce.\"user\" (id, login_id) VALUES ({Guid.CreateVersion7()}, {loginId}) ON CONFLICT (login_id) DO NOTHING", cancellationToken);
+        // EF Core doesn't retry SQL written by hand, and DSQL refuses the first save after a deployment changes the tables.
+        var added = await database.Database.CreateExecutionStrategy().ExecuteAsync(token => database.Database.ExecuteSqlAsync(
+            $"INSERT INTO pounce.\"user\" (id, login_id) VALUES ({Guid.CreateVersion7()}, {loginId}) ON CONFLICT (login_id) DO NOTHING", token), cancellationToken);
         var owner = await database.Users.Where(u => u.LoginId == loginId).Select(u => u.Id).SingleAsync(cancellationToken);
         if (added == 1)
         {
