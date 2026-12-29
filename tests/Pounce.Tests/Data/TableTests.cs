@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Pounce.Core.Data;
+using Pounce.Core.Data.Migrations.Dsql;
 using Pounce.Core.Sources;
 
 namespace Pounce.Tests.Data;
@@ -23,6 +25,22 @@ public sealed class DsqlTableTests(DsqlTestDatabase database) : TableTests(datab
 
         Assert.Empty(await connected.Database.GetPendingMigrationsAsync(Stop));
         Assert.Contains("ix_listing_shop_id", await NamesOfIndexesAsync(connected));
+    }
+
+    [Fact]
+    public async Task Requests_since_canopys_new_billing_month_are_carried_over()
+    {
+        await using var connected = await ConnectAsync();
+        connected.Add(new SourceUsage { Source = "canopy", PeriodStart = new(2026, 12, 1), Requests = 152 });
+        await connected.SaveChangesAsync(Stop);
+        var carryOver = Assert.IsType<SqlOperation>(Assert.Single(new CanopyBillingDay().UpOperations));
+
+        // Twice, because a deployment that fails half way runs it again.
+        await connected.Database.ExecuteSqlRawAsync(carryOver.Sql, Stop);
+        await connected.Database.ExecuteSqlRawAsync(carryOver.Sql, Stop);
+
+        var (start, _) = PriceSources.Period(new(2026, 12, 29), new Canopy(new HttpClient(), "key").BillingDay);
+        Assert.Equal(52, (await connected.SourceUsage.SingleAsync(u => u.PeriodStart == start, Stop)).Requests);
     }
 }
 

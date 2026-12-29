@@ -16,6 +16,9 @@ public sealed class Canopy(HttpClient http, string apiKey) : IPriceReader, IProd
     public int? MonthlyRequests => 1000;
     public int FreeRequests => 100;
 
+    /// <summary>The day the Owner turned on pay as you go. Its free requests start again then too.</summary>
+    public int BillingDay => 24;
+
     /// <summary>One request is $0.01, so this is slightly high on purpose.</summary>
     public decimal CostPerRequest => 0.01m;
 
