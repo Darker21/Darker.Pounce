@@ -174,7 +174,7 @@ Chosen on 18 December 2026 after the [source test](findings/price-sources.md).
 
 On 19 December 2026 the Owner decided to go ahead with Canopy only, and to look at sources for other shops later.
 
-Canopy's price is the cheapest new offer, including delivery. Used offers are ignored. If nobody is selling it new, the check fails rather than counting as "not found", because the product still exists. The Owner turned on pay as you go on 24 December 2026, so it can make 1,000 requests a month, costing at most $9, and it's left out when there's no key.
+Canopy's price is the cheapest new offer, including delivery. Used offers are ignored. If nobody is selling it new, the check fails rather than counting as "not found", because the product still exists. The Owner turned on pay as you go on 24 December 2026, so it can make 1,000 requests a month, costing at most $9. Its billing month, and its free requests, start on the 24th. It's left out when there's no key.
 
 Keys are kept in AWS Parameter Store, which is free, and in .NET user secrets locally.
 
